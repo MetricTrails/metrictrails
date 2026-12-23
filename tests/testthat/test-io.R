@@ -146,3 +146,43 @@ test_that("uniform_stream drops a constant time", {
   expect_warning(u <- uniform_stream(df), "route without time")
   expect_false(any(c("time", "timestamp") %in% names(u)))
 })
+
+test_that("write_stream round-trips position, time, elevation and sensors in every format", {
+  act = read_stream(activity_file)
+  act$segment[1001:2510] = 2L
+  act$timestamp = act$timestamp + 0.25
+  act$power = 200 + seq_len(nrow(act)) %% 50
+  act$hr[5] = NA
+  act$ele[7] = NA
+  sensors = list(gpx = c("hr", "cad", "atemp", "power"), tcx = c("hr", "cad", "power"),
+                 kml = c("hr", "cad", "atemp", "power"))
+  for (format in names(sensors)) {
+    out = tempfile(fileext = paste0(".", format))
+    write_stream(act, out, name = "\u00d1u\u00f1oa <1> & back", desc = "MT-5")
+    expect_silent(back <- read_stream(out, type = "track"))
+    expect_setequal(names(back), c("lon", "lat", "ele", "timestamp", "segment", sensors[[format]]))
+    expect_lt(max(abs(back$lon - act$lon), abs(back$lat - act$lat)), 1e-8)
+    expect_lt(max(abs(as.numeric(back$timestamp) - as.numeric(act$timestamp))), 0.001)
+    expect_equal(back$segment, act$segment)
+    expect_equal(which(is.na(back$ele)), 7)
+    expect_lt(max(abs(back$ele - act$ele), na.rm = TRUE), 0.0051)
+    expect_equal(which(is.na(back$hr)), 5)
+    for (column in sensors[[format]]) {
+      expect_equal(back[[column]], act[[column]], tolerance = 1e-6)
+    }
+    # the file is well-formed XML and carries the name
+    xml = paste(readLines(out, encoding = "UTF-8"), collapse = "\n")
+    expect_match(xml, "\u00d1u\u00f1oa &lt;1&gt; &amp; back", fixed = TRUE)
+  }
+})
+
+test_that("write_stream without time writes a KML line, and refuses TCX", {
+  route = read_stream(route_file)
+  out = tempfile(fileext = ".kml")
+  write_stream(route, out)
+  back = read_stream(out)
+  expect_equal(nrow(back), nrow(route))
+  expect_equal(back$ele, route$ele, tolerance = 1e-5)
+  expect_error(write_stream(route, tempfile(fileext = ".tcx")), "TCX needs a time")
+  expect_error(write_stream(route, tempfile(fileext = ".fit")), "GPX, TCX and KML")
+})

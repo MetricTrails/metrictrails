@@ -44,7 +44,8 @@ decoded by the package and use the same names: \code{hr}, \code{cad}, \code{atem
 \code{power}, \code{speed} (m/s) and \code{distance} (m), the last two as recorded by the
 device. Readings without a position are left out.
 
-A KML \code{LineString} has no time. In a KMZ, the first KML document is read. In
+A KML \code{LineString} has no time. The sensors of a \code{gx:Track} are read when
+its \code{SimpleArrayData} use those names, as \code{\link[=write_stream]{write_stream()}} does. In a KMZ, the first KML document is read. In
 a FIT file, the enhanced elevation and speed are used when present, and a
 truncated file is read up to the damaged point, with a warning.
 }

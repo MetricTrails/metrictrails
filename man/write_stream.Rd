@@ -2,24 +2,42 @@
 % Please edit documentation in R/write_stream.R
 \name{write_stream}
 \alias{write_stream}
-\title{Write a GNSS stream to a GPX file}
+\title{Write a GNSS stream to a GPX, TCX or KML file}
 \usage{
-write_stream(data, file, name = NULL)
+write_stream(data, file, name = NULL, desc = NULL)
 }
 \arguments{
 \item{data}{A stream with at least \code{lon} and \code{lat} (see \code{\link[=uniform_stream]{uniform_stream()}}).}
 
-\item{file}{Path of the GPX file to create.}
+\item{file}{Path of the \code{.gpx}, \code{.tcx} or \code{.kml} file to create.}
 
 \item{name}{Optional track name.}
+
+\item{desc}{Optional description, such as the resolution of the track and
+the source of its elevation.}
 }
 \value{
 \code{file}, invisibly.
 }
 \description{
-Writes a stream as a GPX 1.1 track. Each value of \code{segment} becomes a
-\verb{<trkseg>}. Elevation (\code{ele}) and time (\code{timestamp}) are written when
-present.
+Writes a stream as a track. The format is taken from the extension of the
+file. Each value of \code{segment} becomes a part of the track, and
+\code{\link[=read_stream]{read_stream()}} reads back what was written.
+}
+\details{
+\tabular{llll}{
+   format \tab segment \tab without time \tab sensors \cr
+   GPX \tab \code{trkseg} \tab written \tab \code{hr}, \code{cad}, \code{atemp} (Garmin \code{TrackPointExtension}), \code{power} \cr
+   TCX \tab \code{Track} \tab error: the format requires it \tab \code{hr}, \code{cad}, \code{power} \cr
+   KML \tab \code{gx:Track} \tab \code{LineString}, without sensors \tab \code{hr}, \code{cad}, \code{atemp}, \code{power} \cr
+}
+
+
+Elevation (\code{ele}) and time (\code{timestamp}) are written when present, and
+missing values are left out. Times keep their milliseconds. Heart rate,
+cadence and power are written as whole numbers, as the formats require.
+\code{speed} and \code{distance} are not written: they are the device's own, and no
+longer describe a stream that was sanitised or resampled.
 }
 \examples{
 f = system.file("extdata", "gpx_route.gpx", package = "metrictrails")

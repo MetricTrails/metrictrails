@@ -26,7 +26,8 @@
 #' `power`, `speed` (m/s) and `distance` (m), the last two as recorded by the
 #' device. Readings without a position are left out.
 #'
-#' A KML `LineString` has no time. In a KMZ, the first KML document is read. In
+#' A KML `LineString` has no time. The sensors of a `gx:Track` are read when
+#' its `SimpleArrayData` use those names, as [write_stream()] does. In a KMZ, the first KML document is read. In
 #' a FIT file, the enhanced elevation and speed are used when present, and a
 #' truncated file is read up to the damaged point, with a warning.
 #'
@@ -294,6 +295,20 @@ kmz_text = function(file) {
   read_text(utils::unzip(file, files = inside[1], exdir = folder))
 }
 
+# the values of one SimpleArrayData of a track; NA when it is not there or does
+# not have one value per reading
+kml_array = function(block, name, n) {
+  start = regexpr(paste0('<(?:[A-Za-z0-9_]+:)?SimpleArrayData[^>]*\\sname="', name, '"[^>]*>'), block, perl = TRUE)
+  if (start == -1) {
+    return(rep(NA_real_, n))
+  }
+  block = substring(block, start + attr(start, "match.length"))
+  end = regexpr("</(?:[A-Za-z0-9_]+:)?SimpleArrayData", block, perl = TRUE)
+  block = substring(block, 1, if (end == -1) nchar(block) else end - 1)
+  value = regmatches(block, gregexpr("<(?:[A-Za-z0-9_]+:)?value(?:\\s*/>|>[^<]*)", block, perl = TRUE))[[1]]
+  if (length(value) == n) to_number(sub("^[^>]*>", "", value)) else rep(NA_real_, n)
+}
+
 kml_points = function(text) {
   text = gsub("(?s)<!\\[CDATA\\[.*?\\]\\]>", "", text, perl = TRUE)
   tags = xml_tags(text, c("Track", "when", "coord", "LineString", "LinearRing", "Point", "coordinates"))
@@ -306,6 +321,7 @@ kml_points = function(text) {
   is_shape = tags$name %in% c("Track", "LineString", "LinearRing", "Point")
   shape = cumsum(is_shape)
   shapes = tags$name[is_shape]
+  shape_start = c(tags$start[is_shape], nchar(text) + 1)
   parts = list()
   for (s in seq_along(shapes)) {
     mine = shape == s
@@ -328,10 +344,13 @@ kml_points = function(text) {
       next
     }
     coordinate = function(k) to_number(vapply(xyz, function(v) if (length(v) >= k) v[k] else NA_character_, ""))
-    parts[[length(parts) + 1]] = data.frame(
-      layer = layer, key = s, lon = coordinate(1), lat = coordinate(2), ele = coordinate(3),
-      timestamp = time, hr = NA_real_, cad = NA_real_, atemp = NA_real_, power = NA_real_,
-      speed = NA_real_, distance = NA_real_)
+    part = data.frame(layer = layer, key = s, lon = coordinate(1), lat = coordinate(2), ele = coordinate(3),
+                      timestamp = time)
+    block = if (layer == "track") substring(text, shape_start[s], shape_start[s + 1] - 1) else ""
+    for (column in SENSORS) {
+      part[[column]] = kml_array(block, column, nrow(part))
+    }
+    parts[[length(parts) + 1]] = part
   }
   if (length(parts) == 0) empty_points() else do.call(rbind, parts)
 }
