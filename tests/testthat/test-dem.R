@@ -40,6 +40,15 @@ test_that("the Copernicus DEM keeps its cells in place, across files", {
   }
 })
 
+test_that("a stream of any extent is corrected, by squares", {
+  plane = function(lat, lon) 1000 * lat + 700 * lon
+  local_mocked_bindings(read_copernicus = function(...) fake(..., f = plane), .package = "metrictrails")
+  s = rbind(line(c(-71.01, -70.4), c(-32.99, -33.6)), data.frame(lon = c(0, NA), lat = c(0, 5)), line(c(100, 100.01), c(40, 40.01)))
+  expect_warning(ele <- ele_correction(s)$ele, "1 readings")
+  expect_lt(max(abs(ele - plane(s$lat, s$lon)), na.rm = TRUE), 1e-3)
+  expect_equal(which(is.na(ele)), 42)
+})
+
 test_that("smoothing removes the noise of the cells and keeps the hills", {
   set.seed(1)
   s = line(c(-70.6, -70.5), c(-33.4, -33.4))

@@ -255,8 +255,8 @@ resample_dem = function(dem, res, method = c("bilinear", "near", "mean", "median
 #'
 #' @param data A stream with `lon` and `lat`.
 #' @param dem A `terra::SpatRaster` or a path to a raster file. When `NULL`,
-#'   the Copernicus DEM is read around the stream (see [get_dem()]) and used on its
-#'   own grid, without projecting it.
+#'   the Copernicus DEM is read around the readings (see [get_dem()]) and used on
+#'   its own grid, without projecting it.
 #' @param z Deprecated and ignored (see [get_dem()]).
 #' @param extract `"bilinear"` (interpolate between the four nearest cells) or
 #'   `"simple"` (value of the cell).
@@ -285,15 +285,23 @@ ele_correction = function(data, dem = NULL, z = NULL, extract = c("bilinear", "s
   if (!is.null(z)) {
     warning("'z' is ignored: the DEM is no longer read from the Terrain Tiles.", call. = FALSE)
   }
-  if (is.null(dem)) {
-    dem = copernicus_dem(data)
-  }
   if (is.character(dem)) {
     dem = terra::rast(dem)
   }
-  pts = sf::sf_project(from = "EPSG:4326", to = terra::crs(dem),
-                       pts = cbind(data$lon, data$lat), keep = TRUE)
-  ele = terra::extract(dem[[1]], pts, method = extract)[, 1]
+  elevation = function(dem, lon, lat) {
+    pts = sf::sf_project(from = "EPSG:4326", to = terra::crs(dem), pts = cbind(lon, lat), keep = TRUE)
+    terra::extract(dem[[1]], pts, method = extract)[, 1]
+  }
+  if (is.null(dem)) {
+    # by squares of a quarter of a degree: long streams, and stray readings, need no larger grid
+    ele = rep(NA_real_, nrow(data))
+    ok = which(!is.na(data$lon) & !is.na(data$lat))
+    for (i in split(ok, paste(floor(data$lon[ok] * 4), floor(data$lat[ok] * 4)))) {
+      ele[i] = elevation(copernicus_dem(data[i, ], buffer = 0), data$lon[i], data$lat[i])
+    }
+  } else {
+    ele = elevation(dem, data$lon, data$lat)
+  }
   if (any(is.na(ele))) {
     warning(sum(is.na(ele)), " readings fall outside the DEM or in its empty cells and get NA elevation.", call. = FALSE)
   }
