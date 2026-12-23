@@ -10,6 +10,8 @@
 #' finest level (about 4 m at the latitude of Santiago, Chile, and 4.8 m at the
 #' equator) and is used for every stream regardless of its extent, so that
 #' elevations are always comparable; large areas simply need more tiles.
+#' Voids of the tiles are `NA`, whether or not the file declares them: a value
+#' below -11,000 m, deeper than any ocean, is not an elevation.
 #'
 #' When `res` is given, the DEM is refined (or coarsened) with
 #' [resample_dem()]. Refining a public DEM with bilinear interpolation to
@@ -128,7 +130,9 @@ get_dem = function(data, z = 14, res = NULL, method = "bilinear", buffer = 500, 
     files = c(files, dest)
   }
 
-  tiles = lapply(files, terra::rast)
+  # voids become NA before any interpolation; a fill value that the file does
+  # not declare (-32768) would otherwise mix with its neighbours
+  tiles = lapply(files, function(f) terra::clamp(terra::rast(f), lower = -11000, values = FALSE))
   mosaic = if (length(tiles) == 1) tiles[[1]] else do.call(terra::merge, tiles)
   dem = terra::project(mosaic, paste0("EPSG:", epsg), method = "bilinear")
   dem = terra::crop(dem, terra::ext(box[1], box[3], box[2], box[4]))
@@ -243,7 +247,7 @@ ele_correction = function(data, dem = NULL, z = 14, extract = c("bilinear", "sim
                        pts = cbind(data$lon, data$lat), keep = TRUE)
   ele = terra::extract(dem[[1]], pts, method = extract)[, 1]
   if (any(is.na(ele))) {
-    warning(sum(is.na(ele)), " readings fall outside the DEM and get NA elevation.", call. = FALSE)
+    warning(sum(is.na(ele)), " readings fall outside the DEM or in its voids and get NA elevation.", call. = FALSE)
   }
   if (replace) {
     data$ele = ele
