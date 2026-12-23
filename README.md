@@ -89,8 +89,9 @@ resolution_stream(clean)
 
 ### Elevation from a DEM
 
-`get_dem()` downloads AWS Terrain Tiles (zoom 14, about 4 m at the latitude of
-Santiago) for the extent of the stream and projects them to its UTM zone.
+`get_dem()` reads the Copernicus DEM GLO-30 (cells of about 30 m) around the
+stream, smooths the noise of its cells (`smooth`, 30 m by default) and projects
+it to the UTM zone of the stream. No account is needed.
 `resample_dem()` refines the DEM by bilinear interpolation, or aggregates it.
 
 ## Measures

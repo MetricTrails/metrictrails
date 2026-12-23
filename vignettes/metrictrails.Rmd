@@ -146,8 +146,8 @@ fd$dimension
 
 Raw elevation comes from a barometer or from GNSS, and it is noisy and often
 rounded to the metre. `ele_correction()` replaces it with values from a DEM.
-Without a `dem` argument, `get_dem()` downloads AWS Terrain Tiles at zoom 14
-along a corridor around the stream. Here we use the DEM shipped with the
+Without a `dem` argument, it reads the Copernicus DEM GLO-30 (cells of about
+30 m) around the stream and smooths it. Here we use the DEM shipped with the
 package:
 
 ```{r}
@@ -155,9 +155,8 @@ final = ele_correction(resampled, dem = dem_file)
 ```
 
 ```{r, eval = FALSE}
-# same result with a downloaded DEM, refined to 1 m by bilinear interpolation
-dem = get_dem(resampled, res = 1)
-final = ele_correction(resampled, dem = dem)
+# with the Copernicus DEM, read online
+final = ele_correction(resampled)
 ```
 
 ```{r elevation}

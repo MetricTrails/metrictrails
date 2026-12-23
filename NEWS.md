@@ -1,5 +1,7 @@
 # metrictrails (development version)
 
+* `get_dem()` and `ele_correction()` read the Copernicus DEM GLO-30, from the Microsoft Planetary Computer, instead of the AWS Terrain Tiles, whose void cells next to water gave elevations of thousands of metres below the sea. Open sea is `NA`. The elevations change with respect to 1.0.0.
+* `get_dem()` gains `smooth`, a Gaussian smoothing of the cells in metres (30 by default, 0 for none). `z` is deprecated and ignored, and `max_tiles` counts files of 1 by 1 degree.
 * `read_stream()` also reads TCX, KML, KMZ and FIT files, with the same column names as GPX. No new dependencies.
 * `write_stream()` also writes TCX and KML, chosen by the extension of the file, and keeps heart rate, cadence, temperature and power where the format has a place for them. New argument `desc`. Times keep their milliseconds (they were cut to the second), the name is escaped, and other extensions are an error (they were written as GPX).
 * `read_stream()` reads the sensors of a KML `gx:Track` written by `write_stream()`.

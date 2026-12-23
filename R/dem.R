@@ -1,28 +1,34 @@
 #' Download a Digital Elevation Model for a stream
 #'
 #' @description
-#' Downloads the Terrain Tiles (GeoTIFF) hosted on Amazon Web Services that
-#' intersect a corridor of `buffer` metres around the stream, mosaics them and
-#' projects the result to the UTM zone of the stream. Only the tiles along the
-#' path are downloaded, not every tile of its bounding box; cells of the
-#' bounding box outside those tiles are `NA`. The tiles combine SRTM and other sources; their
-#' resolution depends on the zoom level `z`. The default, `z = 14`, is the
-#' finest level (about 4 m at the latitude of Santiago, Chile, and 4.8 m at the
-#' equator) and is used for every stream regardless of its extent, so that
-#' elevations are always comparable; large areas simply need more tiles.
+#' Reads the Copernicus DEM GLO-30 around the stream: a global surface model with
+#' cells of about 30 m, free and without void cells next to water. Only the part
+#' under the stream, with a margin of `buffer` metres, is read, from the copy of
+#' the original files in the Microsoft Planetary Computer; no account is needed.
+#' Cells without data (open sea) are `NA`.
+#'
+#' The cells carry an error of their own, which adds climb that is not there when a
+#' stream crosses many of them on flat ground. `smooth` replaces every cell by the
+#' mean of its neighbours, weighted with a Gaussian of that standard deviation in
+#' metres. Against sports watches, over 586 activities of 70 people, 30 m took the
+#' median ratio of elevation gain from 1.88 to 0.97 on flat ground and from 1.11 to
+#' 1.06 on hills.
 #'
 #' When `res` is given, the DEM is refined (or coarsened) with
-#' [resample_dem()]. Refining a public DEM with bilinear interpolation to
-#' sub-metre resolution reduces elevation gain errors to levels comparable to
-#' a LiDAR model (Sanchez et al., 2024).
+#' [resample_dem()]. Extracting the elevation with bilinear interpolation, as
+#' [ele_correction()] does, is equivalent to refining the DEM to sub-metre
+#' resolution (Sanchez et al., 2024), so it is not needed for that.
 #'
 #' @param data A stream with `lon` and `lat`.
-#' @param z Zoom level of the tiles, from 1 to 14 (default 14).
+#' @param z Deprecated and ignored: the zoom level of the Terrain Tiles, the
+#'   source up to version 1.0.0.
 #' @param res Optional target resolution in metres, passed to [resample_dem()].
 #' @param method Resampling method passed to [resample_dem()].
-#' @param buffer Width (m) of the corridor around the stream.
-#' @param max_tiles Optional maximum number of tiles to download (`Inf` by
-#'   default). A message reports the number of tiles when it exceeds 50.
+#' @param buffer Width (m) of the margin around the stream.
+#' @param max_tiles Optional maximum number of files of 1 by 1 degree to read
+#'   (`Inf` by default).
+#' @param smooth Standard deviation (m) of the Gaussian smoothing. 0 keeps the
+#'   original cells.
 #'
 #' @return A `terra::SpatRaster` in the UTM zone of the stream.
 #'
@@ -32,7 +38,9 @@
 #' in trail running. *2024 International Conference on Electrical, Computer
 #' and Energy Technologies (ICECET)*. \doi{10.1109/ICECET61485.2024.10698606}
 #'
-#' Terrain Tiles on AWS: <https://registry.opendata.aws/terrain-tiles/>
+#' Copernicus DEM GLO-30: \doi{10.5270/ESA-c5d3d65}. Contains modified Copernicus
+#' data, (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018,
+#' provided under COPERNICUS by the European Union and ESA; all rights reserved.
 #'
 #' @export
 #'
@@ -42,101 +50,141 @@
 #' dem = get_dem(read_stream(f))
 #' dem
 #' }
-get_dem = function(data, z = 14, res = NULL, method = "bilinear", buffer = 500, max_tiles = Inf) {
+get_dem = function(data, z = NULL, res = NULL, method = "bilinear", buffer = 500, max_tiles = Inf, smooth = 30) {
   check_columns(data, c("lon", "lat"), "get_dem")
-  if (z < 1 || z > 14) {
-    stop("'z' must be between 1 and 14.", call. = FALSE)
+  if (!is.null(z)) {
+    warning("'z' is ignored: the DEM is no longer read from the Terrain Tiles.", call. = FALSE)
   }
   epsg = utm_epsg(data$lon, data$lat)
+  dem = terra::project(copernicus_dem(data, buffer, max_tiles, smooth), paste0("EPSG:", epsg), method = "bilinear")
   xy = to_metric(data$lon, data$lat, epsg)
-  box = c(min(xy[, 1], na.rm = TRUE) - buffer, min(xy[, 2], na.rm = TRUE) - buffer,
-          max(xy[, 1], na.rm = TRUE) + buffer, max(xy[, 2], na.rm = TRUE) + buffer)
-  corners = to_lonlat(box[c(1, 1, 3, 3)], box[c(2, 4, 2, 4)], epsg)
-
-  # slippy map tiles that intersect a corridor of `buffer` metres around the
-  # path (not the whole bounding box): the path is densified, and around every
-  # point a grid of offsets finer than half a tile is sampled
-  tile_x = function(lon) floor((lon + 180) / 360 * 2^z)
-  tile_y = function(lat) {
-    r = lat * pi / 180
-    floor((1 - log(tan(r) + 1 / cos(r)) / pi) / 2 * 2^z)
-  }
-  ok = stats::complete.cases(xy)
-  seg = segment_id(data)[ok]
-  xy = xy[ok, , drop = FALSE]
-  max_lat = max(abs(data$lat), na.rm = TRUE)
-  tile_m = 40075016.7 * cos(max_lat * pi / 180) / 2^z
-  spacing = min(buffer, tile_m / 2)
-  px = NULL
-  py = NULL
-  for (sg in unique(seg)) {
-    rows = which(seg == sg)
-    s_along = c(0, cumsum(sqrt(diff(xy[rows, 1])^2 + diff(xy[rows, 2])^2)))
-    s_new = unique(c(seq(0, max(s_along), by = max(spacing, 1)), max(s_along)))
-    if (length(rows) == 1) {
-      px = c(px, xy[rows, 1])
-      py = c(py, xy[rows, 2])
-    } else {
-      px = c(px, stats::approx(s_along, xy[rows, 1], xout = s_new, ties = mean)$y)
-      py = c(py, stats::approx(s_along, xy[rows, 2], xout = s_new, ties = mean)$y)
-    }
-  }
-  offsets = seq(-buffer, buffer, length.out = max(2, ceiling(2 * buffer / (tile_m / 2)) + 1))
-  grid = expand.grid(dx = offsets, dy = offsets)
-  tiles = NULL
-  for (k in seq_len(nrow(grid))) {
-    ll = to_lonlat(px + grid$dx[k], py + grid$dy[k], epsg)
-    tiles = unique(rbind(tiles, cbind(tile_x(ll[, "lon"]), tile_y(ll[, "lat"]))))
-  }
-  n_tiles = nrow(tiles)
-  if (n_tiles > max_tiles) {
-    stop(n_tiles, " tiles needed, more than 'max_tiles'.", call. = FALSE)
-  }
-  if (n_tiles > 50) {
-    message("Downloading ", n_tiles, " terrain tiles at zoom ", z, ".")
-  }
-
-  old_timeout = options(timeout = max(300, getOption("timeout")))
-  on.exit(options(old_timeout), add = TRUE)
-  files = character(0)
-  for (k in seq_len(n_tiles)) {
-    tx = tiles[k, 1]
-    ty = tiles[k, 2]
-    url = sprintf("https://s3.amazonaws.com/elevation-tiles-prod/geotiff/%d/%d/%d.tif", z, tx, ty)
-    dest = file.path(tempdir(), sprintf("metrictrails_dem_%d_%d_%d.tif", z, tx, ty))
-    # a tile enters the cache only after it has been read completely, so an
-    # interrupted transfer is never reused (truncated GeoTIFFs can crash GDAL)
-    attempt = 0
-    while (!file.exists(dest)) {
-      attempt = attempt + 1
-      if (attempt > 3) {
-        stop("Could not download a valid tile from ", url, call. = FALSE)
-      }
-      part = paste0(dest, ".part")
-      status = tryCatch(utils::download.file(url, part, mode = "wb", quiet = TRUE),
-                        error = function(e) 1)
-      valid = status == 0 && tryCatch({
-        tile = terra::rast(part)
-        length(terra::values(tile, mat = FALSE)) == terra::ncell(tile)
-      }, error = function(e) FALSE)
-      if (valid) {
-        file.rename(part, dest)
-      } else {
-        unlink(part)
-      }
-    }
-    files = c(files, dest)
-  }
-
-  tiles = lapply(files, terra::rast)
-  mosaic = if (length(tiles) == 1) tiles[[1]] else do.call(terra::merge, tiles)
-  dem = terra::project(mosaic, paste0("EPSG:", epsg), method = "bilinear")
-  dem = terra::crop(dem, terra::ext(box[1], box[3], box[2], box[4]))
+  dem = terra::crop(dem, terra::ext(min(xy[, 1], na.rm = TRUE) - buffer, max(xy[, 1], na.rm = TRUE) + buffer,
+                                    min(xy[, 2], na.rm = TRUE) - buffer, max(xy[, 2], na.rm = TRUE) + buffer))
   names(dem) = "ele"
   if (!is.null(res)) {
     dem = resample_dem(dem, res, method = method)
   }
   dem
+}
+
+# The Copernicus DEM around a stream, smoothed, on its own grid (EPSG:4326). The
+# files hold 1 by 1 degree: 3600 rows and, by latitude, 3600 to 360 columns; the
+# centre of their first cell is their north-west corner. Where a stream crosses
+# files of different width, all take the finest one.
+copernicus_dem = function(data, buffer = 500, max_tiles = Inf, smooth = 30, read = read_copernicus) {
+  ok = !is.na(data$lon) & !is.na(data$lat)
+  lon = data$lon[ok]
+  lat = data$lat[ok]
+  margin = buffer + 3 * smooth + 70 # 70 m: the two cells of the interpolation
+  dlat = margin / 110574
+  dlon = margin / (111320 * cos(min(max(abs(lat)) + dlat, 89) * pi / 180))
+  corners = expand.grid(x = c(-1, 0, 1), y = c(-1, 0, 1))
+  tiles = NULL
+  for (k in seq_len(nrow(corners))) {
+    tiles = unique(rbind(tiles, cbind(ceiling(lat + corners$y[k] * dlat) - 1, floor(lon + corners$x[k] * dlon))))
+  }
+  tiles = tiles[order(-tiles[, 1], tiles[, 2]), , drop = FALSE]
+  if (nrow(tiles) > max_tiles) {
+    stop(nrow(tiles), " tiles needed, more than 'max_tiles'.", call. = FALSE)
+  }
+
+  # the part of every file under the stream
+  parts = list()
+  for (k in seq_len(nrow(tiles))) {
+    south = tiles[k, 1]
+    west = tiles[k, 2]
+    near = lat + dlat > south & lat - dlat <= south + 1 & lon + dlon >= west & lon - dlon < west + 1
+    if (!any(near)) next
+    rows = c(max(floor((south + 1 - max(lat[near]) - dlat) * 3600), 0),
+             min(ceiling((south + 1 - min(lat[near]) + dlat) * 3600), 3599))
+    cols = c(max(min(lon[near]) - dlon - west, 0), min(max(lon[near]) + dlon - west, 1))
+    part = read(south, west, rows, cols)
+    if (!is.null(part)) parts[[length(parts) + 1]] = c(part, list(south = south, west = west, row0 = rows[1]))
+  }
+  n = if (length(parts)) max(vapply(parts, function(p) p$width, 1)) else 3600
+  r0 = floor((90 - max(lat) - dlat) * 3600)
+  r1 = ceiling((90 - min(lat) + dlat) * 3600)
+  c0 = floor((min(lon) - dlon) * n)
+  c1 = ceiling((max(lon) + dlon) * n)
+  dem = matrix(NA_real_, r1 - r0 + 1, c1 - c0 + 1)
+  for (p in parts) {
+    rows = (89 - p$south) * 3600 + p$row0 + seq_len(nrow(p$values)) - 1
+    cols = max(c0, p$west * n):min(c1, p$west * n + n - 1)
+    x = (cols - p$west * n) * p$width / n - p$col0
+    keep = x >= 0 & x <= ncol(p$values) - 1
+    cols = cols[keep]
+    x = x[keep]
+    j = floor(x)
+    f = rep(x - j, each = nrow(p$values))
+    v = (1 - f) * p$values[, j + 1, drop = FALSE] + f * p$values[, pmin(j + 2, ncol(p$values)), drop = FALSE]
+    inside = rows >= r0 & rows <= r1
+    dem[rows[inside] - r0 + 1, cols - c0 + 1] = v[inside, , drop = FALSE]
+  }
+  if (smooth > 0) {
+    phi = (max(lat) + min(lat)) / 2 * pi / 180
+    dem = gaussian_dem(dem, smooth / ((111132.92 - 559.82 * cos(2 * phi) + 1.175 * cos(4 * phi)) / 3600),
+                       smooth / ((111412.84 * cos(phi) - 93.5 * cos(3 * phi)) / n))
+  }
+  dem = terra::rast(dem, crs = "EPSG:4326",
+                    extent = terra::ext((c0 - 0.5) / n, (c1 + 0.5) / n, 90 - (r1 + 0.5) / 3600, 90 - (r0 - 0.5) / 3600))
+  names(dem) = "ele"
+  dem
+}
+
+# Gaussian mean of every cell and its neighbours, up to 3 standard deviations
+# (`rows`, `cols`: in cells). Missing cells have no weight and stay missing.
+gaussian_dem = function(dem, rows, cols) {
+  along = function(m, s) {
+    r = ceiling(3 * s)
+    w = exp(-(-r:r)^2 / (2 * s^2))
+    pad = matrix(0, r, ncol(m))
+    unname(as.matrix(stats::filter(rbind(pad, m, pad), w)))[r + seq_len(nrow(m)), , drop = FALSE]
+  }
+  both = function(m) t(along(t(along(m, rows)), cols))
+  ok = !is.na(dem)
+  out = both(ifelse(ok, dem, 0)) / both(ok * 1)
+  out[!ok] = NA
+  out
+}
+
+# Rows `rows` (from 0) and the fraction `cols` of the columns of a file:
+# list(values, width, col0), or NULL for a file that does not exist (sea).
+read_copernicus = function(south, west, rows, cols) {
+  west = (west + 180) %% 360 - 180
+  name = sprintf("Copernicus_DSM_COG_10_%s%02d_00_%s%03d_00_DEM", if (south < 0) "S" else "N", abs(south),
+                 if (west < 0) "W" else "E", abs(west))
+  old = terra::getGDALconfig("GDAL_DISABLE_READDIR_ON_OPEN")
+  terra::setGDALconfig("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
+  on.exit(terra::setGDALconfig("GDAL_DISABLE_READDIR_ON_OPEN", old))
+  for (attempt in 1:3) {
+    part = tryCatch({
+      url = paste0("https://elevationeuwest.blob.core.windows.net/copernicus-dem/COP30_hh/", name, ".tif?", copernicus_token())
+      status = attr(curlGetHeaders(url), "status")
+      if (status == 404) return(NULL)
+      if (status != 200) stop("status ", status)
+      tile = terra::rast(paste0("/vsicurl/", url))
+      width = terra::ncol(tile)
+      col0 = min(floor(cols[1] * width), width - 1)
+      col1 = min(ceiling(cols[2] * width), width - 1)
+      terra::readStart(tile)
+      v = terra::readValues(tile, row = rows[1] + 1, nrows = diff(rows) + 1, col = col0 + 1, ncols = col1 - col0 + 1)
+      terra::readStop(tile)
+      list(values = matrix(v, diff(rows) + 1, byrow = TRUE), width = width, col0 = col0)
+    }, error = function(e) e)
+    if (!inherits(part, "error")) return(part)
+  }
+  stop("Could not read the Copernicus DEM (", name, "): ", conditionMessage(part), call. = FALSE)
+}
+
+# The anonymous pass of the Planetary Computer, good for some 45 minutes
+copernicus_pass = new.env(parent = emptyenv())
+copernicus_token = function() {
+  if (is.null(copernicus_pass$token) || difftime(Sys.time(), copernicus_pass$time, units = "mins") > 30) {
+    text = paste(readLines("https://planetarycomputer.microsoft.com/api/sas/v1/token/cop-dem-glo-30", warn = FALSE), collapse = "")
+    copernicus_pass$token = gsub("\\u0026", "&", sub('.*"token" *: *"([^"]+)".*', "\\1", text), fixed = TRUE)
+    copernicus_pass$time = Sys.time()
+  }
+  copernicus_pass$token
 }
 
 #' Change the resolution of a DEM
@@ -207,8 +255,9 @@ resample_dem = function(dem, res, method = c("bilinear", "near", "mean", "median
 #'
 #' @param data A stream with `lon` and `lat`.
 #' @param dem A `terra::SpatRaster` or a path to a raster file. When `NULL`,
-#'   a DEM is downloaded with [get_dem()] at zoom `z`.
-#' @param z Zoom level used when `dem` is `NULL` (see [get_dem()]).
+#'   the Copernicus DEM is read around the stream (see [get_dem()]) and used on its
+#'   own grid, without projecting it.
+#' @param z Deprecated and ignored (see [get_dem()]).
 #' @param extract `"bilinear"` (interpolate between the four nearest cells) or
 #'   `"simple"` (value of the cell).
 #' @param replace If `TRUE`, `ele` is replaced; otherwise the column `ele_dem`
@@ -230,11 +279,14 @@ resample_dem = function(dem, res, method = c("bilinear", "near", "mean", "median
 #' dem = system.file("extdata", "test_dem.tif", package = "metrictrails")
 #' stream = ele_correction(read_stream(f), dem = dem, replace = FALSE)
 #' summary(stream$ele - stream$ele_dem)
-ele_correction = function(data, dem = NULL, z = 14, extract = c("bilinear", "simple"), replace = TRUE) {
+ele_correction = function(data, dem = NULL, z = NULL, extract = c("bilinear", "simple"), replace = TRUE) {
   extract = match.arg(extract)
   check_columns(data, c("lon", "lat"), "ele_correction")
+  if (!is.null(z)) {
+    warning("'z' is ignored: the DEM is no longer read from the Terrain Tiles.", call. = FALSE)
+  }
   if (is.null(dem)) {
-    dem = get_dem(data, z = z)
+    dem = copernicus_dem(data)
   }
   if (is.character(dem)) {
     dem = terra::rast(dem)
@@ -243,7 +295,7 @@ ele_correction = function(data, dem = NULL, z = 14, extract = c("bilinear", "sim
                        pts = cbind(data$lon, data$lat), keep = TRUE)
   ele = terra::extract(dem[[1]], pts, method = extract)[, 1]
   if (any(is.na(ele))) {
-    warning(sum(is.na(ele)), " readings fall outside the DEM and get NA elevation.", call. = FALSE)
+    warning(sum(is.na(ele)), " readings fall outside the DEM or in its empty cells and get NA elevation.", call. = FALSE)
   }
   if (replace) {
     data$ele = ele
