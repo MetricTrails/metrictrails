@@ -26,7 +26,7 @@ dem_file = system.file("extdata", "test_dem.tif", package = "metrictrails")
 
 The pipeline has five steps:
 
-1. **ingest** a GPX file, `read_stream()`;
+1. **ingest** a GPX, TCX, KML, KMZ or FIT file, `read_stream()`;
 2. apply the **naming convention**, `uniform_stream()`;
 3. **sanitize** the coordinates, `sanitize_stream()`;
 4. **resample** to a uniform spatial resolution, `resample_stream()`;

@@ -13,7 +13,7 @@ A \emph{stream} is a sequence of consecutive readings with \code{lon} and \code{
 optionally, \code{ele}, \code{timestamp}, \code{time} and other variables (heart rate,
 cadence, ...). The recommended pipeline is:
 \enumerate{
-\item \code{\link[=read_stream]{read_stream()}}: read a GPX file.
+\item \code{\link[=read_stream]{read_stream()}}: read a GPX, TCX, KML, KMZ or FIT file.
 \item \code{\link[=uniform_stream]{uniform_stream()}}: apply the naming convention.
 \item \code{\link[=sanitize_stream]{sanitize_stream()}}: smooth the coordinates and flag implausible
 readings.
@@ -46,11 +46,6 @@ Useful links:
 }
 \author{
 \strong{Maintainer}: Raimundo Sanchez \email{raimundosanchezu@gmail.com} (\href{https://orcid.org/0000-0003-2242-1335}{ORCID})
-
-Authors:
-\itemize{
-  \item Raimundo Sanchez \email{raimundosanchezu@gmail.com} (\href{https://orcid.org/0000-0003-2242-1335}{ORCID})
-}
 
 }
 \keyword{internal}

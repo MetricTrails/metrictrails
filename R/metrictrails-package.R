@@ -8,7 +8,7 @@
 #' optionally, `ele`, `timestamp`, `time` and other variables (heart rate,
 #' cadence, ...). The recommended pipeline is:
 #'
-#' 1. [read_stream()]: read a GPX file.
+#' 1. [read_stream()]: read a GPX, TCX, KML, KMZ or FIT file.
 #' 2. [uniform_stream()]: apply the naming convention.
 #' 3. [sanitize_stream()]: smooth the coordinates and flag implausible
 #'    readings.

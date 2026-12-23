@@ -26,7 +26,7 @@ A full walkthrough is in the vignette: `vignette("metrictrails")`.
 
 | step | function | what it does |
 |---|---|---|
-| 1. ingest | `read_stream()` | reads a GPX file with sf (tracks or routes, segments and Garmin extensions) |
+| 1. ingest | `read_stream()` | reads a GPX, TCX, KML, KMZ or FIT file (tracks or routes, segments and sensor variables) |
 | 2. naming convention | `uniform_stream()` | renames columns to `lon, lat, ele, timestamp, time` |
 | 3. sanitize | `sanitize_stream()` | smooths `lon/lat` (Kalman by default; LOESS, Gaussian kernel, Savitzky-Golay or the full ICECET 2026 pipeline) and flags implausible readings |
 | 4. resample | `resolution_stream()`, `resample_stream()` | resamples to a uniform 2D spatial resolution derived from the Nyquist criterion |
@@ -150,7 +150,7 @@ summary(matched$offset_d)   # distance from each reading to its matched position
 ## Data
 
 * `strava_streams`, `strava_metadata`: streams and metadata of two activities from the Strava API.
-* `inst/extdata`: a GPX activity with heart rate, cadence and temperature, the same loop as a GPX route, and a small DEM of the area.
+* `inst/extdata`: a GPX activity with heart rate, cadence and temperature, the same loop as a GPX route, both in TCX and KML or KMZ, the activity in FIT, and a small DEM of the area.
 
 ## References
 

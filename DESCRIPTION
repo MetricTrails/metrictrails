@@ -9,16 +9,16 @@ Authors@R:
            comment = c(ORCID = "0000-0003-2242-1335"))
 Description: Tools to read, clean and standardise GNSS (Global Navigation
     Satellite System) streams recorded by sports watches and similar devices,
-    with a focus on trail and mountain running. The pipeline reads GPX files,
-    applies a naming convention, sanitises coordinates (Kalman, LOESS,
-    Gaussian kernel or Savitzky-Golay smoothing, and red flags for implausible
-    readings), resamples the trajectory to a uniform spatial resolution derived
-    from the Nyquist criterion, and replaces elevation with values from a
-    Digital Elevation Model. Derived measures include speed, slope, elevation
-    gain and kilometre-effort, Tobler hiking function parameters fitted by
-    quantile regression, comparison between streams, detection of passes
-    along a route and map matching to a known reference trail by dynamic
-    programming. Methods follow Sanchez and Villena (2020)
+    with a focus on trail and mountain running. The pipeline reads GPX, TCX,
+    KML and FIT files, applies a naming convention, sanitises coordinates
+    (Kalman, LOESS, Gaussian kernel or Savitzky-Golay smoothing, and red flags
+    for implausible readings), resamples the trajectory to a uniform spatial
+    resolution derived from the Nyquist criterion, and replaces elevation with
+    values from a Digital Elevation Model. Derived measures include speed,
+    slope, elevation gain and kilometre-effort, Tobler hiking function
+    parameters fitted by quantile regression, comparison between streams,
+    detection of passes along a route and map matching to a known reference
+    trail by dynamic programming. Methods follow Sanchez and Villena (2020)
     <doi:10.1177/1754337120918975>, Sanchez et al. (2024)
     <doi:10.1109/ICECET61485.2024.10698606>, Sanchez et al. (2025)
     <doi:10.1177/17543371251341660> and Martinez, Sanchez and Diaz (2026)

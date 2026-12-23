@@ -2,38 +2,62 @@
 % Please edit documentation in R/read_stream.R
 \name{read_stream}
 \alias{read_stream}
-\title{Read a GNSS stream from a GPX file}
+\title{Read a GNSS stream from a GPX, TCX, KML, KMZ or FIT file}
 \usage{
 read_stream(file, type = c("auto", "track", "route"))
 }
 \arguments{
-\item{file}{Path to a \code{.gpx} file.}
+\item{file}{Path to a \code{.gpx}, \code{.tcx}, \code{.kml}, \code{.kmz} or \code{.fit} file.}
 
-\item{type}{Which GPX geometry to read: \code{"auto"} (track points if present,
+\item{type}{Which geometry to read: \code{"auto"} (track points if present,
 otherwise route points), \code{"track"} or \code{"route"}.}
 }
 \value{
 A tibble with columns \code{lon}, \code{lat}, and, when available, \code{ele},
-\code{timestamp}, \code{segment} and extension variables.
+\code{timestamp}, \code{segment} and sensor variables.
 }
 \description{
-Reads the track points (or route points) of a GPX file with \code{\link[sf:st_read]{sf::st_read()}}
-and returns them as a tibble with one row per reading.
+Reads the track points (or route points) of a file and returns them as a
+tibble with one row per reading. The format is taken from the extension of
+the file.
 
 Coordinates are returned as \code{lon} and \code{lat} (WGS 84 degrees), elevation as
-\code{ele} and the time signature as \code{timestamp} (POSIXct, UTC). Each GPX track
-segment (\code{trkseg}) becomes a value of the column \code{segment}, so that later
-processing never interpolates across a recording gap. Point extensions such
-as the Garmin \code{TrackPointExtension} (heart rate, cadence, temperature, power)
-are returned as numeric columns with their original tag names (e.g. \code{hr},
-\code{cad}, \code{atemp}).
+\code{ele} and the time signature as \code{timestamp} (POSIXct, UTC). Each part of the
+recording becomes a value of the column \code{segment}, so that later processing
+never interpolates across a recording gap. Sensor variables are returned as
+numeric columns when the file has them.
+}
+\details{
+\tabular{llll}{
+   format \tab track \tab route \tab segment \cr
+   GPX \tab \code{trkpt} \tab \code{rtept} \tab each \code{trkseg} or \code{rte} \cr
+   TCX \tab activities \tab courses \tab each \code{Track}, except the first of a new lap, which continues the previous one \cr
+   KML, KMZ \tab \code{gx:Track} \tab \code{LineString} \tab each \code{gx:Track} or \code{LineString} \cr
+   FIT \tab activity records \tab course records \tab each FIT file, when several are chained \cr
+}
 
-Only GPX is supported. Other formats can be converted to GPX beforehand.
+
+GPX files are read with \code{\link[sf:st_read]{sf::st_read()}}, and point extensions such as the
+Garmin \code{TrackPointExtension} (heart rate, cadence, temperature, power) keep
+their original tag names (e.g. \code{hr}, \code{cad}, \code{atemp}). The other formats are
+decoded by the package and use the same names: \code{hr}, \code{cad}, \code{atemp},
+\code{power}, \code{speed} (m/s) and \code{distance} (m), the last two as recorded by the
+device. Readings without a position are left out.
+
+A KML \code{LineString} has no time. In a KMZ, the first KML document is read. In
+a FIT file, the enhanced elevation and speed are used when present, and a
+truncated file is read up to the damaged point, with a warning.
 }
 \examples{
 f = system.file("extdata", "gpx_activity.gpx", package = "metrictrails")
 stream = read_stream(f)
 head(stream)
+
+f = system.file("extdata", "fit_activity.fit", package = "metrictrails")
+head(read_stream(f))
+}
+\references{
+Garmin. \emph{FIT protocol}. \url{https://developer.garmin.com/fit/protocol/}
 }
 \seealso{
 \code{\link[=uniform_stream]{uniform_stream()}}, \code{\link[=write_stream]{write_stream()}}
