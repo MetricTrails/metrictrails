@@ -49,6 +49,22 @@ test_that("a stream of any extent is corrected, by squares", {
   expect_equal(which(is.na(ele)), 42)
 })
 
+test_that("the standard grid has cells of 1 m on whole metres, and ele_correction() reads it", {
+  hills = function(lat, lon) 500 + 200 * sin(lat * 600) * cos(lon * 500)
+  local_mocked_bindings(read_copernicus = function(...) fake(..., f = hills), .package = "metrictrails")
+  s = line(c(-70.58, -70.57), c(-33.36, -33.35))
+  dem = get_dem(s, buffer = 20)
+  expect_equal(terra::res(dem), c(1, 1))
+  expect_equal(as.vector(terra::ext(dem)) %% 1, rep(0, 4), ignore_attr = TRUE)
+  for (extract in c("bilinear", "simple")) {
+    expect_lt(max(abs(ele_correction(s, extract = extract)$ele - ele_correction(s, dem = dem, extract = extract)$ele)), 0.1)
+  }
+  # a reading has the same elevation whatever stream it is in
+  expect_equal(ele_correction(s[5, ])$ele, ele_correction(s)$ele[5])
+  expect_gt(terra::res(get_dem(s, res = NULL, buffer = 20))[1], 20)
+  expect_equal(terra::res(get_dem(s, res = 100, method = "mean", buffer = 500))[1], 100, tolerance = 0.2)
+})
+
 test_that("smoothing removes the noise of the cells and keeps the hills", {
   set.seed(1)
   s = line(c(-70.6, -70.5), c(-33.4, -33.4))
@@ -77,7 +93,7 @@ test_that("get_dem reads the Copernicus DEM", {
   skip_on_cran()
   skip_if_not_installed("curl")
   skip_if_offline("planetarycomputer.microsoft.com")
-  dem = get_dem(act[1:50, ], buffer = 100)
+  dem = get_dem(act[1:50, ], buffer = 20)
   expect_s4_class(dem, "SpatRaster")
   expect_false(terra::is.lonlat(dem))
   s = ele_correction(act, replace = FALSE)

@@ -16,8 +16,8 @@ ele_correction(
 \item{data}{A stream with \code{lon} and \code{lat}.}
 
 \item{dem}{A \code{terra::SpatRaster} or a path to a raster file. When \code{NULL},
-the Copernicus DEM is read around the readings (see \code{\link[=get_dem]{get_dem()}}) and used on
-its own grid, without projecting it.}
+the Copernicus DEM is read around the readings and refined to cells of 1 m in
+UTM (see \code{\link[=get_dem]{get_dem()}}), only where the readings are.}
 
 \item{z}{Deprecated and ignored (see \code{\link[=get_dem]{get_dem()}}).}
 

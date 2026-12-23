@@ -147,7 +147,7 @@ fd$dimension
 Raw elevation comes from a barometer or from GNSS, and it is noisy and often
 rounded to the metre. `ele_correction()` replaces it with values from a DEM.
 Without a `dem` argument, it reads the Copernicus DEM GLO-30 (cells of about
-30 m) around the stream and smooths it. Here we use the DEM shipped with the
+30 m) around the stream, smooths it and refines it to 1 m. Here we use the DEM shipped with the
 package:
 
 ```{r}

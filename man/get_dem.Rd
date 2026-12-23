@@ -7,7 +7,7 @@
 get_dem(
   data,
   z = NULL,
-  res = NULL,
+  res = 1,
   method = "bilinear",
   buffer = 500,
   max_tiles = Inf,
@@ -20,9 +20,10 @@ get_dem(
 \item{z}{Deprecated and ignored: the zoom level of the Terrain Tiles, the
 source up to version 1.0.0.}
 
-\item{res}{Optional target resolution in metres, passed to \code{\link[=resample_dem]{resample_dem()}}.}
+\item{res}{Resolution in metres, 1 by default. \code{NULL} keeps about that of the
+original cells.}
 
-\item{method}{Resampling method passed to \code{\link[=resample_dem]{resample_dem()}}.}
+\item{method}{Resampling method: see \code{\link[=resample_dem]{resample_dem()}}.}
 
 \item{buffer}{Width (m) of the margin around the stream.}
 
@@ -49,10 +50,11 @@ metres. Against sports watches, over 586 activities of 70 people, 30 m took the
 median ratio of elevation gain from 1.88 to 0.97 on flat ground and from 1.11 to
 1.06 on hills.
 
-When \code{res} is given, the DEM is refined (or coarsened) with
-\code{\link[=resample_dem]{resample_dem()}}. Extracting the elevation with bilinear interpolation, as
-\code{\link[=ele_correction]{ele_correction()}} does, is equivalent to refining the DEM to sub-metre
-resolution (Sanchez et al., 2024), so it is not needed for that.
+The DEM is then refined, with bilinear interpolation, to the standard
+resolution: cells of 1 m in the UTM zone of the stream, with their edges on whole
+metres, so that a place is always in the same cell. Refining brings the elevation
+gain close to that of a lidar DEM (Sanchez et al., 2024). A large area has many
+cells of 1 m; \code{\link[=ele_correction]{ele_correction()}} computes only those under the stream.
 }
 \examples{
 \donttest{

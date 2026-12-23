@@ -14,16 +14,18 @@
 #' median ratio of elevation gain from 1.88 to 0.97 on flat ground and from 1.11 to
 #' 1.06 on hills.
 #'
-#' When `res` is given, the DEM is refined (or coarsened) with
-#' [resample_dem()]. Extracting the elevation with bilinear interpolation, as
-#' [ele_correction()] does, is equivalent to refining the DEM to sub-metre
-#' resolution (Sanchez et al., 2024), so it is not needed for that.
+#' The DEM is then refined, with bilinear interpolation, to the standard
+#' resolution: cells of 1 m in the UTM zone of the stream, with their edges on whole
+#' metres, so that a place is always in the same cell. Refining brings the elevation
+#' gain close to that of a lidar DEM (Sanchez et al., 2024). A large area has many
+#' cells of 1 m; [ele_correction()] computes only those under the stream.
 #'
 #' @param data A stream with `lon` and `lat`.
 #' @param z Deprecated and ignored: the zoom level of the Terrain Tiles, the
 #'   source up to version 1.0.0.
-#' @param res Optional target resolution in metres, passed to [resample_dem()].
-#' @param method Resampling method passed to [resample_dem()].
+#' @param res Resolution in metres, 1 by default. `NULL` keeps about that of the
+#'   original cells.
+#' @param method Resampling method: see [resample_dem()].
 #' @param buffer Width (m) of the margin around the stream.
 #' @param max_tiles Optional maximum number of files of 1 by 1 degree to read
 #'   (`Inf` by default).
@@ -50,20 +52,27 @@
 #' dem = get_dem(read_stream(f))
 #' dem
 #' }
-get_dem = function(data, z = NULL, res = NULL, method = "bilinear", buffer = 500, max_tiles = Inf, smooth = 30) {
+get_dem = function(data, z = NULL, res = 1, method = "bilinear", buffer = 500, max_tiles = Inf, smooth = 30) {
   check_columns(data, c("lon", "lat"), "get_dem")
   if (!is.null(z)) {
     warning("'z' is ignored: the DEM is no longer read from the Terrain Tiles.", call. = FALSE)
   }
   epsg = utm_epsg(data$lon, data$lat)
-  dem = terra::project(copernicus_dem(data, buffer, max_tiles, smooth), paste0("EPSG:", epsg), method = "bilinear")
+  crs = paste0("EPSG:", epsg)
   xy = to_metric(data$lon, data$lat, epsg)
-  dem = terra::crop(dem, terra::ext(min(xy[, 1], na.rm = TRUE) - buffer, max(xy[, 1], na.rm = TRUE) + buffer,
-                                    min(xy[, 2], na.rm = TRUE) - buffer, max(xy[, 2], na.rm = TRUE) + buffer))
-  names(dem) = "ele"
-  if (!is.null(res)) {
-    dem = resample_dem(dem, res, method = method)
+  box = c(min(xy[, 1], na.rm = TRUE) - buffer, max(xy[, 1], na.rm = TRUE) + buffer,
+          min(xy[, 2], na.rm = TRUE) - buffer, max(xy[, 2], na.rm = TRUE) + buffer)
+  dem = copernicus_dem(data, buffer, max_tiles, smooth)
+  if (!is.null(res) && method %in% c("bilinear", "near")) {
+    box = c(floor(box[1] / res), ceiling(box[2] / res), floor(box[3] / res), ceiling(box[4] / res)) * res
+    dem = terra::project(dem, terra::rast(terra::ext(box), resolution = res, crs = crs), method = method)
+  } else {
+    dem = terra::crop(terra::project(dem, crs, method = "bilinear"), terra::ext(box))
+    if (!is.null(res)) {
+      dem = resample_dem(dem, res, method = method)
+    }
   }
+  names(dem) = "ele"
   dem
 }
 
@@ -121,7 +130,7 @@ copernicus_dem = function(data, buffer = 500, max_tiles = Inf, smooth = 30, read
     dem[rows[inside] - r0 + 1, cols - c0 + 1] = v[inside, , drop = FALSE]
   }
   if (smooth > 0) {
-    phi = (max(lat) + min(lat)) / 2 * pi / 180
+    phi = (floor((max(lat) + min(lat)) * 2) + 0.5) / 4 * pi / 180 # of the quarter of a degree: the same for any stream there
     dem = gaussian_dem(dem, smooth / ((111132.92 - 559.82 * cos(2 * phi) + 1.175 * cos(4 * phi)) / 3600),
                        smooth / ((111412.84 * cos(phi) - 93.5 * cos(3 * phi)) / n))
   }
@@ -145,6 +154,22 @@ gaussian_dem = function(dem, rows, cols) {
   out = both(ifelse(ok, dem, 0)) / both(ok * 1)
   out[!ok] = NA
   out
+}
+
+# Elevation at lon/lat from the standard grid, cells of 1 m in UTM with their edges on
+# whole metres, refined from `dem` (EPSG:4326). Only the cells used are computed.
+extract_1m = function(dem, lon, lat, extract) {
+  epsg = utm_epsg(lon, lat)
+  xy = to_metric(lon, lat, epsg)
+  cell = function(x, y) terra::extract(dem, to_lonlat(x, y, epsg), method = "bilinear")[, 1]
+  if (extract == "simple") {
+    return(cell(floor(xy[, 1]) + 0.5, floor(xy[, 2]) + 0.5))
+  }
+  x = floor(xy[, 1] - 0.5) + 0.5
+  y = floor(xy[, 2] - 0.5) + 0.5
+  f = xy[, 1] - x
+  g = xy[, 2] - y
+  ((1 - f) * cell(x, y) + f * cell(x + 1, y)) * (1 - g) + ((1 - f) * cell(x, y + 1) + f * cell(x + 1, y + 1)) * g
 }
 
 # Rows `rows` (from 0) and the fraction `cols` of the columns of a file:
@@ -255,8 +280,8 @@ resample_dem = function(dem, res, method = c("bilinear", "near", "mean", "median
 #'
 #' @param data A stream with `lon` and `lat`.
 #' @param dem A `terra::SpatRaster` or a path to a raster file. When `NULL`,
-#'   the Copernicus DEM is read around the readings (see [get_dem()]) and used on
-#'   its own grid, without projecting it.
+#'   the Copernicus DEM is read around the readings and refined to cells of 1 m in
+#'   UTM (see [get_dem()]), only where the readings are.
 #' @param z Deprecated and ignored (see [get_dem()]).
 #' @param extract `"bilinear"` (interpolate between the four nearest cells) or
 #'   `"simple"` (value of the cell).
@@ -288,19 +313,18 @@ ele_correction = function(data, dem = NULL, z = NULL, extract = c("bilinear", "s
   if (is.character(dem)) {
     dem = terra::rast(dem)
   }
-  elevation = function(dem, lon, lat) {
-    pts = sf::sf_project(from = "EPSG:4326", to = terra::crs(dem), pts = cbind(lon, lat), keep = TRUE)
-    terra::extract(dem[[1]], pts, method = extract)[, 1]
-  }
   if (is.null(dem)) {
-    # by squares of a quarter of a degree: long streams, and stray readings, need no larger grid
+    # by squares of a quarter of a degree, each in its UTM zone: long streams, and
+    # stray readings, need no larger grid
     ele = rep(NA_real_, nrow(data))
     ok = which(!is.na(data$lon) & !is.na(data$lat))
     for (i in split(ok, paste(floor(data$lon[ok] * 4), floor(data$lat[ok] * 4)))) {
-      ele[i] = elevation(copernicus_dem(data[i, ], buffer = 0), data$lon[i], data$lat[i])
+      ele[i] = extract_1m(copernicus_dem(data[i, ], buffer = 0), data$lon[i], data$lat[i], extract)
     }
   } else {
-    ele = elevation(dem, data$lon, data$lat)
+    pts = sf::sf_project(from = "EPSG:4326", to = terra::crs(dem),
+                         pts = cbind(data$lon, data$lat), keep = TRUE)
+    ele = terra::extract(dem[[1]], pts, method = extract)[, 1]
   }
   if (any(is.na(ele))) {
     warning(sum(is.na(ele)), " readings fall outside the DEM or in its empty cells and get NA elevation.", call. = FALSE)

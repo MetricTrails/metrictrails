@@ -90,8 +90,9 @@ resolution_stream(clean)
 ### Elevation from a DEM
 
 `get_dem()` reads the Copernicus DEM GLO-30 (cells of about 30 m) around the
-stream, smooths the noise of its cells (`smooth`, 30 m by default) and projects
-it to the UTM zone of the stream. No account is needed.
+stream, smooths the noise of its cells (`smooth`, 30 m by default) and refines
+it to the standard resolution: cells of 1 m in the UTM zone of the stream. No
+account is needed.
 `resample_dem()` refines the DEM by bilinear interpolation, or aggregates it.
 
 ## Measures
