@@ -7,7 +7,7 @@
 ele_correction(
   data,
   dem = NULL,
-  z = 14,
+  z = NULL,
   extract = c("bilinear", "simple"),
   replace = TRUE
 )
@@ -16,9 +16,10 @@ ele_correction(
 \item{data}{A stream with \code{lon} and \code{lat}.}
 
 \item{dem}{A \code{terra::SpatRaster} or a path to a raster file. When \code{NULL},
-a DEM is downloaded with \code{\link[=get_dem]{get_dem()}} at zoom \code{z}.}
+the Copernicus DEM is read around the stream (see \code{\link[=get_dem]{get_dem()}}) and used on its
+own grid, without projecting it.}
 
-\item{z}{Zoom level used when \code{dem} is \code{NULL} (see \code{\link[=get_dem]{get_dem()}}).}
+\item{z}{Deprecated and ignored (see \code{\link[=get_dem]{get_dem()}}).}
 
 \item{extract}{\code{"bilinear"} (interpolate between the four nearest cells) or
 \code{"simple"} (value of the cell).}

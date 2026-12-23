@@ -6,45 +6,53 @@
 \usage{
 get_dem(
   data,
-  z = 14,
+  z = NULL,
   res = NULL,
   method = "bilinear",
   buffer = 500,
-  max_tiles = Inf
+  max_tiles = Inf,
+  smooth = 30
 )
 }
 \arguments{
 \item{data}{A stream with \code{lon} and \code{lat}.}
 
-\item{z}{Zoom level of the tiles, from 1 to 14 (default 14).}
+\item{z}{Deprecated and ignored: the zoom level of the Terrain Tiles, the
+source up to version 1.0.0.}
 
 \item{res}{Optional target resolution in metres, passed to \code{\link[=resample_dem]{resample_dem()}}.}
 
 \item{method}{Resampling method passed to \code{\link[=resample_dem]{resample_dem()}}.}
 
-\item{buffer}{Width (m) of the corridor around the stream.}
+\item{buffer}{Width (m) of the margin around the stream.}
 
-\item{max_tiles}{Optional maximum number of tiles to download (\code{Inf} by
-default). A message reports the number of tiles when it exceeds 50.}
+\item{max_tiles}{Optional maximum number of files of 1 by 1 degree to read
+(\code{Inf} by default).}
+
+\item{smooth}{Standard deviation (m) of the Gaussian smoothing. 0 keeps the
+original cells.}
 }
 \value{
 A \code{terra::SpatRaster} in the UTM zone of the stream.
 }
 \description{
-Downloads the Terrain Tiles (GeoTIFF) hosted on Amazon Web Services that
-intersect a corridor of \code{buffer} metres around the stream, mosaics them and
-projects the result to the UTM zone of the stream. Only the tiles along the
-path are downloaded, not every tile of its bounding box; cells of the
-bounding box outside those tiles are \code{NA}. The tiles combine SRTM and other sources; their
-resolution depends on the zoom level \code{z}. The default, \code{z = 14}, is the
-finest level (about 4 m at the latitude of Santiago, Chile, and 4.8 m at the
-equator) and is used for every stream regardless of its extent, so that
-elevations are always comparable; large areas simply need more tiles.
+Reads the Copernicus DEM GLO-30 around the stream: a global surface model with
+cells of about 30 m, free and without void cells next to water. Only the part
+under the stream, with a margin of \code{buffer} metres, is read, from the copy of
+the original files in the Microsoft Planetary Computer; no account is needed.
+Cells without data (open sea) are \code{NA}.
+
+The cells carry an error of their own, which adds climb that is not there when a
+stream crosses many of them on flat ground. \code{smooth} replaces every cell by the
+mean of its neighbours, weighted with a Gaussian of that standard deviation in
+metres. Against sports watches, over 586 activities of 70 people, 30 m took the
+median ratio of elevation gain from 1.88 to 0.97 on flat ground and from 1.11 to
+1.06 on hills.
 
 When \code{res} is given, the DEM is refined (or coarsened) with
-\code{\link[=resample_dem]{resample_dem()}}. Refining a public DEM with bilinear interpolation to
-sub-metre resolution reduces elevation gain errors to levels comparable to
-a LiDAR model (Sanchez et al., 2024).
+\code{\link[=resample_dem]{resample_dem()}}. Extracting the elevation with bilinear interpolation, as
+\code{\link[=ele_correction]{ele_correction()}} does, is equivalent to refining the DEM to sub-metre
+resolution (Sanchez et al., 2024), so it is not needed for that.
 }
 \examples{
 \donttest{
@@ -59,5 +67,7 @@ impact of Digital Elevation Model resolution on elevation gain estimations
 in trail running. \emph{2024 International Conference on Electrical, Computer
 and Energy Technologies (ICECET)}. \doi{10.1109/ICECET61485.2024.10698606}
 
-Terrain Tiles on AWS: \url{https://registry.opendata.aws/terrain-tiles/}
+Copernicus DEM GLO-30: \doi{10.5270/ESA-c5d3d65}. Contains modified Copernicus
+data, (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018,
+provided under COPERNICUS by the European Union and ESA; all rights reserved.
 }
