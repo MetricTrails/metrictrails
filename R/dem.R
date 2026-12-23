@@ -172,6 +172,104 @@ extract_1m = function(dem, lon, lat, extract) {
   ((1 - f) * cell(x, y) + f * cell(x + 1, y)) * (1 - g) + ((1 - f) * cell(x, y + 1) + f * cell(x + 1, y + 1)) * g
 }
 
+# Slope of the ground (rise over run) to the east and to the north, over two cells.
+slope_dem = function(dem, lon, lat) {
+  dx = terra::xres(dem)
+  dy = terra::yres(dem)
+  at = function(x, y) terra::extract(dem, cbind(x, y), method = "bilinear")[, 1]
+  cbind((at(lon + dx, lat) - at(lon - dx, lat)) / (2 * dx * 111320 * cos(lat * pi / 180)),
+        (at(lon, lat + dy) - at(lon, lat - dy)) / (2 * dy * 111132))
+}
+
+# Elevation fitted along the track: the smoothest profile that agrees with the DEM
+# within its error. That error is 0.3 m on the flat, and grows with the slope across the
+# track, where a few metres aside (`pos_error`) is another elevation. Climbing straight
+# up, the slope across is zero and the DEM is followed closely.
+fit_track = function(lon, lat, ele, slope, segment, pos_error) {
+  kx = 111320 * cos(lat * pi / 180)
+  for (rows in split(seq_along(lon), segment)) {
+    rows = rows[!is.na(lon[rows]) & !is.na(lat[rows])]
+    n = length(rows)
+    if (n < 4) next
+    dx = diff(lon[rows]) * kx[rows[-1]]
+    dy = diff(lat[rows]) * 111132
+    s = c(0, cumsum(sqrt(dx^2 + dy^2)))
+
+    # the slope across the track, from its direction over the 15 m before and after
+    # (apart, so that turning back does not cancel them)
+    across = chord = 0
+    for (side in list(pmax(findInterval(s - 15, s), 1), pmin(findInterval(s + 15, s, left.open = TRUE) + 1, n))) {
+      dx = (lon[rows[side]] - lon[rows]) * kx[rows]
+      dy = (lat[rows[side]] - lat[rows]) * 111132
+      across = across + abs(dx * slope[rows, 2] - dy * slope[rows, 1])
+      chord = chord + sqrt(dx^2 + dy^2)
+    }
+    across = ifelse(chord < 1, sqrt(slope[rows, 1]^2 + slope[rows, 2]^2), across / pmax(chord, 1))
+    across[is.na(across)] = 0
+
+    # readings closer than half a metre are one knot
+    knot = integer(n)
+    k = 1L
+    last = 0
+    for (i in seq_len(n)) {
+      if (s[i] - last >= 0.5) {
+        k = k + 1L
+        last = s[i]
+      }
+      knot[i] = k
+    }
+    ok = !is.na(ele[rows])
+    first = !duplicated(knot)
+    if (sum(first & ok) < 4) next
+    z = ifelse(ok, ele[rows], 0)[first]
+    h = diff(s[first])
+    length_of = pmin((c(h[1], h) + c(h, h[k - 1])) / 2, 30)
+    w = ifelse(ok, length_of[knot] / 10 / ((across * pos_error)^2 + 0.3^2), 0)[first]
+    ele[rows] = ifelse(ok, smooth_profile(z, w, h, 3000)[knot], NA)
+  }
+  ele
+}
+
+# The profile that minimises sum(w * (z - y)^2) + lambda * (integral of the squared
+# second derivative), at knots `h` metres apart: a system of five diagonals.
+smooth_profile = function(y, w, h, lambda) {
+  n = length(y)
+  a = w # the diagonal, and the first and second ones above it
+  b = numeric(n)
+  d = numeric(n)
+  for (i in 2:(n - 1)) {
+    p = 1 / h[i - 1]
+    q = 1 / h[i]
+    m = -(p + q)
+    l = lambda * 2 / (h[i - 1] + h[i])
+    a[i - 1] = a[i - 1] + l * p * p
+    a[i] = a[i] + l * m * m
+    a[i + 1] = a[i + 1] + l * q * q
+    b[i - 1] = b[i - 1] + l * p * m
+    b[i] = b[i] + l * m * q
+    d[i - 1] = d[i - 1] + l * p * q
+  }
+  z = w * y
+  for (i in 1:n) { # LDL' factors, in place
+    if (i > 1) {
+      a[i] = a[i] - b[i - 1]^2 * a[i - 1]
+      z[i] = z[i] - b[i - 1] * z[i - 1]
+      b[i] = b[i] - b[i - 1] * d[i - 1] * a[i - 1]
+    }
+    if (i > 2) {
+      a[i] = a[i] - d[i - 2]^2 * a[i - 2]
+      z[i] = z[i] - d[i - 2] * z[i - 2]
+    }
+    b[i] = b[i] / a[i]
+    d[i] = d[i] / a[i]
+  }
+  z = z / a
+  for (i in (n - 1):1) {
+    z[i] = z[i] - b[i] * z[i + 1] - (if (i < n - 1) d[i] * z[i + 2] else 0)
+  }
+  z
+}
+
 # Rows `rows` (from 0) and the fraction `cols` of the columns of a file:
 # list(values, width, col0), or NULL for a file that does not exist (sea).
 read_copernicus = function(south, west, rows, cols) {
@@ -285,6 +383,12 @@ resample_dem = function(dem, res, method = c("bilinear", "near", "mean", "median
 #' @param z Deprecated and ignored (see [get_dem()]).
 #' @param extract `"bilinear"` (interpolate between the four nearest cells) or
 #'   `"simple"` (value of the cell).
+#' @param pos_error Error (m) of the position across the track. On a path across a
+#'   steep hillside, a few metres aside in the position are metres of false climb, so
+#'   without a `dem` the elevation is fitted along each segment: the smoothest
+#'   profile that agrees with the DEM within its error, which grows with the slope
+#'   across the track. Where the path goes straight up, the DEM is followed closely.
+#'   0 reads the DEM at every reading, with no fit.
 #' @param replace If `TRUE`, `ele` is replaced; otherwise the column `ele_dem`
 #'   is added.
 #'
@@ -304,7 +408,7 @@ resample_dem = function(dem, res, method = c("bilinear", "near", "mean", "median
 #' dem = system.file("extdata", "test_dem.tif", package = "metrictrails")
 #' stream = ele_correction(read_stream(f), dem = dem, replace = FALSE)
 #' summary(stream$ele - stream$ele_dem)
-ele_correction = function(data, dem = NULL, z = NULL, extract = c("bilinear", "simple"), replace = TRUE) {
+ele_correction = function(data, dem = NULL, z = NULL, extract = c("bilinear", "simple"), replace = TRUE, pos_error = 10) {
   extract = match.arg(extract)
   check_columns(data, c("lon", "lat"), "ele_correction")
   if (!is.null(z)) {
@@ -316,10 +420,16 @@ ele_correction = function(data, dem = NULL, z = NULL, extract = c("bilinear", "s
   if (is.null(dem)) {
     # by squares of a quarter of a degree, each in its UTM zone: long streams, and
     # stray readings, need no larger grid
-    ele = rep(NA_real_, nrow(data))
+    ele = side = rep(NA_real_, nrow(data))
+    slope = matrix(NA_real_, nrow(data), 2)
     ok = which(!is.na(data$lon) & !is.na(data$lat))
     for (i in split(ok, paste(floor(data$lon[ok] * 4), floor(data$lat[ok] * 4)))) {
-      ele[i] = extract_1m(copernicus_dem(data[i, ], buffer = 0), data$lon[i], data$lat[i], extract)
+      grid = copernicus_dem(data[i, ], buffer = 0)
+      ele[i] = extract_1m(grid, data$lon[i], data$lat[i], extract)
+      slope[i, ] = slope_dem(grid, data$lon[i], data$lat[i])
+    }
+    if (pos_error > 0) {
+      ele = fit_track(data$lon, data$lat, ele, slope, segment_id(data), pos_error)
     }
   } else {
     pts = sf::sf_project(from = "EPSG:4326", to = terra::crs(dem),

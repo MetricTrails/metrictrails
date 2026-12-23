@@ -57,12 +57,43 @@ test_that("the standard grid has cells of 1 m on whole metres, and ele_correctio
   expect_equal(terra::res(dem), c(1, 1))
   expect_equal(as.vector(terra::ext(dem)) %% 1, rep(0, 4), ignore_attr = TRUE)
   for (extract in c("bilinear", "simple")) {
-    expect_lt(max(abs(ele_correction(s, extract = extract)$ele - ele_correction(s, dem = dem, extract = extract)$ele)), 0.1)
+    expect_lt(max(abs(ele_correction(s, extract = extract, pos_error = 0)$ele - ele_correction(s, dem = dem, extract = extract)$ele)), 0.1)
   }
-  # a reading has the same elevation whatever stream it is in
-  expect_equal(ele_correction(s[5, ])$ele, ele_correction(s)$ele[5])
+  # without the fit, a reading has the same elevation whatever stream it is in
+  expect_equal(ele_correction(s[5, ])$ele, ele_correction(s, pos_error = 0)$ele[5])
   expect_gt(terra::res(get_dem(s, res = NULL, buffer = 20))[1], 20)
   expect_equal(terra::res(get_dem(s, res = 100, method = "mean", buffer = 500))[1], 100, tolerance = 0.2)
+})
+
+test_that("the profile is the exact minimum", {
+  set.seed(1)
+  n = 60
+  h = stats::runif(n - 1, 0.6, 30)
+  y = cumsum(stats::rnorm(n))
+  w = stats::runif(n)
+  w[c(1:3, 20, n)] = 0
+  D = matrix(0, n - 2, n)
+  for (i in seq_len(n - 2)) D[i, i:(i + 2)] = c(1 / h[i], -1 / h[i] - 1 / h[i + 1], 1 / h[i + 1])
+  A = diag(w) + 1e4 * t(D) %*% diag(2 / (h[-(n - 1)] + h[-1])) %*% D
+  expect_equal(smooth_profile(y, w, h, 1e4), as.vector(solve(A, w * y)), tolerance = 1e-8)
+})
+
+test_that("the fit removes the climb that a wrong position adds on a hillside, not the real one", {
+  # a slope of 40% to the north
+  local_mocked_bindings(read_copernicus = function(...) fake(..., f = function(lat, lon) (lat + 33.5) * 111132 * 0.4), .package = "metrictrails")
+  set.seed(1)
+  s = data.frame(lon = seq(-70.55, -70.5, length.out = 600), lat = -33.45)
+  gain = function(s, ...) summarise_stream(ele_correction(s, ...))$elevation_gain
+  aside = s
+  aside$lat = aside$lat + as.vector(stats::filter(stats::rnorm(620, 0, 8), rep(1 / 3, 3)))[11:610] / 111132
+  expect_gt(gain(aside, pos_error = 0), 300)
+  expect_lt(gain(aside), 0.25 * gain(aside, pos_error = 0))
+  # straight up and down, 200 m at a time
+  up = data.frame(lon = -70.55, lat = -33.45 + abs((seq(0, 4000, 10) + 200) %% 400 - 200) / 111132)
+  expect_gt(gain(up), 0.9 * gain(up, pos_error = 0))
+  # the spacing of the readings changes little
+  some = aside[seq(1, 600, 2), ]
+  expect_lt(abs(gain(some) - gain(aside)), 0.3 * gain(aside))
 })
 
 test_that("smoothing removes the noise of the cells and keeps the hills", {

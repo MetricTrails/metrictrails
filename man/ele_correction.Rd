@@ -9,7 +9,8 @@ ele_correction(
   dem = NULL,
   z = NULL,
   extract = c("bilinear", "simple"),
-  replace = TRUE
+  replace = TRUE,
+  pos_error = 10
 )
 }
 \arguments{
@@ -26,6 +27,13 @@ UTM (see \code{\link[=get_dem]{get_dem()}}), only where the readings are.}
 
 \item{replace}{If \code{TRUE}, \code{ele} is replaced; otherwise the column \code{ele_dem}
 is added.}
+
+\item{pos_error}{Error (m) of the position across the track. On a path across a
+steep hillside, a few metres aside in the position are metres of false climb, so
+without a \code{dem} the elevation is fitted along each segment: the smoothest
+profile that agrees with the DEM within its error, which grows with the slope
+across the track. Where the path goes straight up, the DEM is followed closely.
+0 reads the DEM at every reading, with no fit.}
 }
 \value{
 The stream with the new elevation.
