@@ -147,7 +147,7 @@ summary(matched$offset_d)   # distance from each reading to its matched position
 * `compare_stream()`: Hausdorff distance, separation and Metric Score between two streams.
 * `detect_stream()`: passes of a stream along a route, with direction and coverage.
 * `match_stream()`: map matching to a reference trail that the athlete is known to have followed. The match is monotone and limited by the Tobler speed ceiling, and the global optimum is found by dynamic programming (Viterbi). It returns the matched position and the offset of every reading, split into along-track and cross-track components.
-* `write_stream()`: writes a stream to GPX.
+* `write_stream()`: writes a stream to GPX, TCX or KML, chosen by the extension of the file.
 
 ## Data
 
