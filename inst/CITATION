@@ -3,7 +3,7 @@ bibentry(
   title = "metrictrails: Processing of GNSS Streams from Sports Watches",
   author = person("Raimundo", "Sanchez"),
   year = "2026",
-  note = paste("R package version", meta$Version),
+  note = "R package version 0.1.0",
   url = "https://github.com/raimun2/metrictrails"
 )
 
