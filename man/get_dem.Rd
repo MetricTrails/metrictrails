@@ -40,8 +40,6 @@ resolution depends on the zoom level \code{z}. The default, \code{z = 14}, is th
 finest level (about 4 m at the latitude of Santiago, Chile, and 4.8 m at the
 equator) and is used for every stream regardless of its extent, so that
 elevations are always comparable; large areas simply need more tiles.
-Voids of the tiles are \code{NA}, whether or not the file declares them: a value
-below -11,000 m, deeper than any ocean, is not an elevation.
 
 When \code{res} is given, the DEM is refined (or coarsened) with
 \code{\link[=resample_dem]{resample_dem()}}. Refining a public DEM with bilinear interpolation to

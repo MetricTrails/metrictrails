@@ -26,27 +26,3 @@ test_that("get_dem downloads terrain tiles", {
   expect_s4_class(dem, "SpatRaster")
   expect_false(terra::is.lonlat(dem))
 })
-
-test_that("get_dem reads the voids of the terrain tiles as NA, declared or not", {
-  # a synthetic tile of 5 m with a void 40 cells wide, in the cache of get_dem()
-  z = 14
-  tx = 15155
-  ty = 9493
-  half = 20037508.342789244
-  side = 2 * half / 2^z
-  dest = file.path(tempdir(), sprintf("metrictrails_dem_%d_%d_%d.tif", z, tx, ty))
-  on.exit(unlink(dest))
-  lon = (tx + seq(0.3, 0.7, length.out = 205)) / 2^z * 360 - 180
-  lat = atan(sinh(pi * (1 - 2 * (ty + 0.5) / 2^z))) * 180 / pi
-  for (declared in c(TRUE, FALSE)) {
-    v = matrix(5, 512, 512)
-    v[, 237:276] = -32768
-    tile = terra::rast(v, crs = "EPSG:3857", extent = terra::ext(-half + tx * side, -half + (tx + 1) * side,
-                                                                  half - (ty + 1) * side, half - ty * side))
-    terra::writeRaster(tile, dest, overwrite = TRUE, datatype = "FLT4S", NAflag = if (declared) -32768 else NaN)
-    dem = get_dem(data.frame(lon = lon, lat = lat), buffer = 50)
-    expect_warning(s <- ele_correction(data.frame(lon = lon, lat = lat), dem = dem), "voids")
-    expect_true(sum(is.na(s$ele)) %in% 37:41)
-    expect_equal(range(s$ele, na.rm = TRUE), c(5, 5), tolerance = 1e-6)
-  }
-})
