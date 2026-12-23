@@ -49,7 +49,8 @@
 #' @examples
 #' \donttest{
 #' f = system.file("extdata", "gpx_route.gpx", package = "metrictrails")
-#' dem = get_dem(read_stream(f))
+#' # needs internet: without it, only the message is shown
+#' dem = try(get_dem(read_stream(f)))
 #' dem
 #' }
 get_dem = function(data, z = NULL, res = 1, method = "bilinear", buffer = 500, max_tiles = Inf, smooth = 30) {
