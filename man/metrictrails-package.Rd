@@ -39,8 +39,8 @@ follow;
 \seealso{
 Useful links:
 \itemize{
-  \item \url{https://github.com/raimun2/metrictrails}
-  \item Report bugs at \url{https://github.com/raimun2/metrictrails/issues}
+  \item \url{https://github.com/MetricTrails/metrictrails}
+  \item Report bugs at \url{https://github.com/MetricTrails/metrictrails/issues}
 }
 
 }
