@@ -40,8 +40,15 @@ resolution depends on the zoom level \code{z}. The default, \code{z = 14}, is th
 finest level (about 4 m at the latitude of Santiago, Chile, and 4.8 m at the
 equator) and is used for every stream regardless of its extent, so that
 elevations are always comparable; large areas simply need more tiles.
-Voids of the tiles are \code{NA}, whether or not the file declares them: a value
-below -11,000 m, deeper than any ocean, is not an elevation.
+
+The tiles have voids (-32768), not always declared by the file, and next to
+water some cells hold a mix of a void and real terrain, hundreds or
+thousands of metres too low. \code{get_dem()} returns both as \code{NA}: a cell below
+-500 m (the lowest land, the shore of the Dead Sea, is above -450 m), or one
+that falls from a neighbouring cell more steeply than terrain does (10 m per
+metre of cell below sea level, 60 above it). Deep sea floor is therefore
+\code{NA}. Errors smaller than those limits stay, and so does the noise of the
+DEM, which inflates the elevation gain of closely spaced readings.
 
 When \code{res} is given, the DEM is refined (or coarsened) with
 \code{\link[=resample_dem]{resample_dem()}}. Refining a public DEM with bilinear interpolation to

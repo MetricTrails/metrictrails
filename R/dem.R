@@ -10,8 +10,15 @@
 #' finest level (about 4 m at the latitude of Santiago, Chile, and 4.8 m at the
 #' equator) and is used for every stream regardless of its extent, so that
 #' elevations are always comparable; large areas simply need more tiles.
-#' Voids of the tiles are `NA`, whether or not the file declares them: a value
-#' below -11,000 m, deeper than any ocean, is not an elevation.
+#'
+#' The tiles have voids (-32768), not always declared by the file, and next to
+#' water some cells hold a mix of a void and real terrain, hundreds or
+#' thousands of metres too low. `get_dem()` returns both as `NA`: a cell below
+#' -500 m (the lowest land, the shore of the Dead Sea, is above -450 m), or one
+#' that falls from a neighbouring cell more steeply than terrain does (10 m per
+#' metre of cell below sea level, 60 above it). Deep sea floor is therefore
+#' `NA`. Errors smaller than those limits stay, and so does the noise of the
+#' DEM, which inflates the elevation gain of closely spaced readings.
 #'
 #' When `res` is given, the DEM is refined (or coarsened) with
 #' [resample_dem()]. Refining a public DEM with bilinear interpolation to
@@ -130,10 +137,11 @@ get_dem = function(data, z = 14, res = NULL, method = "bilinear", buffer = 500, 
     files = c(files, dest)
   }
 
-  # voids become NA before any interpolation; a fill value that the file does
-  # not declare (-32768) would otherwise mix with its neighbours
-  tiles = lapply(files, function(f) terra::clamp(terra::rast(f), lower = -11000, values = FALSE))
+  # voids (-32768, declared or not) and the cells they contaminated become NA
+  # before any interpolation, which would mix them with their neighbours
+  tiles = lapply(files, function(f) terra::clamp(terra::rast(f), lower = -500, values = FALSE))
   mosaic = if (length(tiles) == 1) tiles[[1]] else do.call(terra::merge, tiles)
+  mosaic = drop_spikes(mosaic)
   dem = terra::project(mosaic, paste0("EPSG:", epsg), method = "bilinear")
   dem = terra::crop(dem, terra::ext(box[1], box[3], box[2], box[4]))
   names(dem) = "ele"
@@ -141,6 +149,15 @@ get_dem = function(data, z = 14, res = NULL, method = "bilinear", buffer = 500, 
     dem = resample_dem(dem, res, method = method)
   }
   dem
+}
+
+# Cells that a void contaminated when the terrain tiles were made become NA. They
+# fall from a neighbouring cell at a slope that terrain does not have: more than
+# 10 m per metre of cell below sea level, 60 above it (about 48 and 287 m at z = 14).
+drop_spikes = function(dem) {
+  fall = terra::focal(dem, w = 3, fun = "max", na.rm = TRUE) - dem
+  cell = terra::res(dem)[1]
+  terra::mask(dem, fall > 60 * cell | (dem < 0 & fall > 10 * cell), maskvalues = TRUE)
 }
 
 #' Change the resolution of a DEM
