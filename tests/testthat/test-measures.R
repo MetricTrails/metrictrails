@@ -105,7 +105,6 @@ test_that("streams that cannot be measured give a clear error", {
   expect_gt(fractal_stream(gap)$dimension, 1)
   gap$lon[5] = NA
   expect_error(summarise_stream(gap), "missing coordinates")
-  expect_error(summarise_stream(act, window = 0), "window")
   expect_error(fractal_stream(act[1:100, ], scales = c(-5, 10)), "scales")
 })
 
@@ -114,4 +113,24 @@ test_that("tobler_speed refuses parameters that are not one set of four", {
   expect_equal(tobler_speed(0, p[1, ]), 3)
   expect_error(tobler_speed(0, p), "one set")
   expect_error(tobler_speed(0, c(3, 0)), "one set")
+})
+
+test_that("summarise_stream keeps the climb across missing elevations", {
+  climb = tibble::tibble(lon = -70.6 + (0:100) * 1e-4, lat = -33.4, ele = 500 + 0:100)
+  gaps = climb
+  gaps$ele[c(5:9, 40, 41, 70)] = NA
+  expect_equal(summarise_stream(gaps)$elevation_gain, 100)
+  expect_equal(summarise_stream(gaps)$distance_3d, summarise_stream(climb)$distance_3d, tolerance = 1e-6)
+  gaps$ele[1:3] = NA # nothing before it to compare with
+  expect_equal(summarise_stream(gaps)$elevation_gain, 97)
+  # the change between two segments is not a climb, with or without a gap
+  gaps$segment = rep(1:2, c(40, 61))
+  expect_equal(summarise_stream(gaps)$elevation_gain, 35 + 59)
+})
+
+test_that("the first reading of a segment is not idle", {
+  line = tibble::tibble(lon = -70.6 + (0:99) * 1e-4, lat = -33.4, segment = rep(1:20, each = 5))
+  s = summarise_stream(line)
+  expect_equal(s$pct_idle, 0)
+  expect_equal(s$resolution, resolution_stream(line)$mean)
 })

@@ -122,12 +122,17 @@ test_that("detect_stream finds every lap of a repeated loop", {
   }
 })
 
-test_that("match_stream warns when the reference is too coarse", {
+test_that("match_stream refines a coarse reference", {
   obs = tibble::tibble(lon = -70.6 + (0:299) * 3 / 93000, lat = -33.4, time = 0:299)
   line = function(step) tibble::tibble(lon = -70.6 + seq(0, 1200, by = step) / 93000, lat = -33.4)
   flat = c(3.5, 0, 3, -3)
-  expect_warning(m5 <- match_stream(obs, line(5), flat), "coarse")
-  expect_gt(median(m5$offset_d), 100)
-  expect_no_warning(m1 <- match_stream(obs, line(1), flat))
-  expect_lt(median(m1$offset_d), 1)
+  for (step in c(2, 5, 100)) {
+    ref = line(step)
+    expect_no_warning(m <- match_stream(obs, ref, flat))
+    expect_lt(max(m$offset_d), 2)
+    expect_lte(max(m$speed_total, na.rm = TRUE), 3.5 * 1.1 + 1e-6)
+    expect_lte(max(abs(m$lon - ref$lon[m$ref_index])) * 93000, step / 2 + 0.01) # nearest row
+  }
+  # no room to refine it
+  expect_warning(match_stream(obs, line(5), flat, max_cells = 300 * 241), "fall behind")
 })

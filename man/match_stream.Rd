@@ -48,12 +48,13 @@ distance term.}
 \value{
 The stream with:
 \itemize{
-\item \code{lon}, \code{lat}, \code{ele}: position of the matched reference vertex (the
+\item \code{lon}, \code{lat}, \code{ele}: matched position on the reference (the
 original values are kept in \code{lon_obs}, \code{lat_obs}, \code{ele_obs}); \code{ele} is \code{NA}
 when the reference has no elevation;
-\item \code{ref_index}, \code{s_ref}: matched vertex and its distance along the reference;
+\item \code{s_ref}: matched position, as distance along the reference (m);
+\item \code{ref_index}: row of \code{reference} nearest to the matched position;
 \item \code{offset_d}: horizontal distance between the original reading and the
-matched vertex (m);
+matched position (m);
 \item \code{offset_along}, \code{offset_cross}: the same offset decomposed along the
 local direction of travel of the reference (positive when the reading is
 ahead) and across it (positive to the left), so that
@@ -91,16 +92,18 @@ programming (Viterbi algorithm).
 
 The reference should come out of the full pipeline (sanitized, resampled at
 a fine resolution, with DEM elevation), because the matched stream takes its
-coordinates and elevation from it. The match advances by whole vertices, so
-with a coarse reference it falls behind the readings. The function warns when
-the spacing of the reference is more than half the distance that the speed
-ceiling allows between two readings; 1 m suits a stream recorded every second.
+coordinates and elevation from it. The match advances by whole
+vertices, so a reference that is coarse for the interval between readings is
+refined inside the function: vertices are interpolated on its segments until
+the speed ceiling spans at least 8 of them between two readings. When
+\code{max_cells} does not allow it, the match can fall behind the readings, and a
+warning says so.
 }
 \examples{
 act = read_stream(system.file("extdata", "gpx_activity.gpx", package = "metrictrails"))
 route = read_stream(system.file("extdata", "gpx_route.gpx", package = "metrictrails"))
 dem = system.file("extdata", "test_dem.tif", package = "metrictrails")
-ref = route \%>\% resample_stream(res = 1) \%>\% ele_correction(dem = dem)
+ref = route \%>\% resample_stream(res = 5) \%>\% ele_correction(dem = dem)
 act = act[1:300, ] \%>\% uniform_stream() \%>\% sanitize_stream() \%>\%
   ele_correction(dem = dem)
 params = c(v1 = 3.5, m1 = 0.1, c_plus = 3.2, c_minus = -0.5)

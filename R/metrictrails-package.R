@@ -12,8 +12,8 @@
 #' 2. [uniform_stream()]: apply the naming convention.
 #' 3. [sanitize_stream()]: smooth the coordinates and flag implausible
 #'    readings.
-#' 4. [resample_stream()]: resample to a uniform spatial resolution derived
-#'    from the Nyquist criterion ([resolution_stream()]).
+#' 4. [resample_stream()]: resample to a uniform spatial resolution, the same
+#'    for every stream ([resolution_stream()] describes the one it has).
 #' 5. [ele_correction()]: replace elevation with values from a Digital
 #'    Elevation Model ([get_dem()], [resample_dem()]).
 #'

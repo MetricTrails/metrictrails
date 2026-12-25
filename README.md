@@ -29,7 +29,7 @@ A full walkthrough is in the vignette: `vignette("metrictrails")`.
 | 1. ingest | `read_stream()` | reads a GPX, TCX, KML, KMZ or FIT file (tracks or routes, segments and sensor variables) |
 | 2. naming convention | `uniform_stream()` | renames columns to `lon, lat, ele, timestamp, time` |
 | 3. sanitize | `sanitize_stream()` | smooths `lon/lat` (Kalman by default; LOESS, Gaussian kernel, Savitzky-Golay or the full ICECET 2026 pipeline) and flags implausible readings |
-| 4. resample | `resolution_stream()`, `resample_stream()` | resamples to a uniform 2D spatial resolution derived from the Nyquist criterion |
+| 4. resample | `resolution_stream()`, `resample_stream()` | resamples to a uniform 2D spatial resolution, the same for every stream |
 | 5. elevation | `get_dem()`, `resample_dem()`, `ele_correction()` | replaces elevation with values from a Digital Elevation Model |
 
 ```r
@@ -50,7 +50,7 @@ raw
 
 final = raw %>%
   sanitize_stream() %>%       # Kalman smoothing + red flags
-  resample_stream() %>%       # Nyquist resolution
+  resample_stream() %>%       # uniform spacing of 5 m
   ele_correction(dem = dem)   # DEM elevation (omit `dem` to download one)
 ```
 
@@ -69,15 +69,16 @@ attr(clean, "sanitize_report")$counts
 #>               3               3               0              10
 ```
 
-### Resample: the Nyquist resolution
+### Resample: a common resolution
 
 A watch that records at a fixed rate produces a spatial resolution that is a
 random variable (speed times sampling interval), so distance and elevation gain
 depend on how fast the athlete moved. `resolution_stream()` describes the
 distribution of the 2D distance between moving readings. Its 0.9 quantile is
 the finest uniform spacing that represents the path without inventing
-readings, and `resample_stream()` uses it by default. To compare several
-streams, resample all of them with one common `res`.
+readings. It differs between recordings of the same path, so
+`resample_stream()` uses the same resolution for every stream, 5 m by default.
+For a stream studied alone, `res = "nyquist"` uses its own.
 
 ```r
 resolution_stream(clean)
@@ -108,13 +109,13 @@ summarise_stream(final, fractal = TRUE)[, cols]   # after the pipeline
 #> # A tibble: 1 x 5
 #>   distance_2d elevation_gain km_effort resolution fractal_dim
 #>         <dbl>          <dbl>     <dbl>      <dbl>       <dbl>
-#> 1       7281.           951.      16.8       6.16        1.08
+#> 1       7326.           958.      16.9       4.92        1.08
 
 tobler_stream(final)   # speed-slope frontier (90th percentile)
 #> # A tibble: 1 x 8
 #>      v1    m1 c_plus c_minus   tau     n    r1 method
 #>   <dbl> <dbl>  <dbl>   <dbl> <dbl> <int> <dbl> <chr>
-#> 1  3.30 0.148   3.40 -0.0248   0.9  1083 0.236 pinball
+#> 1  3.31 0.148   3.43 -0.0484   0.9  1365 0.230 pinball
 ```
 
 * `differential_stream()`: per-reading distance, elevation change, slope, heading change, speed, acceleration and pace.
@@ -139,7 +140,7 @@ ref = route %>% resample_stream(res = 2) %>% ele_correction(dem = dem)
 matched = match_stream(clean, ref, params = tobler_stream(final))
 summary(matched$offset_d)   # distance from each reading to its matched position
 #>     Min.  1st Qu.   Median     Mean  3rd Qu.     Max.
-#>  0.05679  4.30900  7.17398  8.98717 11.64175 45.55705
+#>  0.05679  3.58443  5.92795  7.41893  9.33963 45.78501
 ```
 
 * `project_stream()`: adds UTM coordinates `x`, `y` (the projection used internally for every distance).

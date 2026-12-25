@@ -24,10 +24,12 @@
 #'
 #' The reference should come out of the full pipeline (sanitized, resampled at
 #' a fine resolution, with DEM elevation), because the matched stream takes its
-#' coordinates and elevation from it. The match advances by whole vertices, so
-#' with a coarse reference it falls behind the readings. The function warns when
-#' the spacing of the reference is more than half the distance that the speed
-#' ceiling allows between two readings; 1 m suits a stream recorded every second.
+#' coordinates and elevation from it. The match advances by whole
+#' vertices, so a reference that is coarse for the interval between readings is
+#' refined inside the function: vertices are interpolated on its segments until
+#' the speed ceiling spans at least 8 of them between two readings. When
+#' `max_cells` does not allow it, the match can fall behind the readings, and a
+#' warning says so.
 #'
 #' @param data A stream with `lon`, `lat` and `time` (and `ele` when
 #'   `dims = 3`).
@@ -48,12 +50,13 @@
 #'   (readings x vertices) for one round.
 #'
 #' @return The stream with:
-#' * `lon`, `lat`, `ele`: position of the matched reference vertex (the
+#' * `lon`, `lat`, `ele`: matched position on the reference (the
 #'   original values are kept in `lon_obs`, `lat_obs`, `ele_obs`); `ele` is `NA`
 #'   when the reference has no elevation;
-#' * `ref_index`, `s_ref`: matched vertex and its distance along the reference;
+#' * `s_ref`: matched position, as distance along the reference (m);
+#' * `ref_index`: row of `reference` nearest to the matched position;
 #' * `offset_d`: horizontal distance between the original reading and the
-#'   matched vertex (m);
+#'   matched position (m);
 #' * `offset_along`, `offset_cross`: the same offset decomposed along the
 #'   local direction of travel of the reference (positive when the reading is
 #'   ahead) and across it (positive to the left), so that
@@ -81,7 +84,7 @@
 #' act = read_stream(system.file("extdata", "gpx_activity.gpx", package = "metrictrails"))
 #' route = read_stream(system.file("extdata", "gpx_route.gpx", package = "metrictrails"))
 #' dem = system.file("extdata", "test_dem.tif", package = "metrictrails")
-#' ref = route %>% resample_stream(res = 1) %>% ele_correction(dem = dem)
+#' ref = route %>% resample_stream(res = 5) %>% ele_correction(dem = dem)
 #' act = act[1:300, ] %>% uniform_stream() %>% sanitize_stream() %>%
 #'   ele_correction(dem = dem)
 #' params = c(v1 = 3.5, m1 = 0.1, c_plus = 3.2, c_minus = -0.5)
@@ -125,22 +128,33 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
   for (col in new_cols) out[[col]] = NA_real_
   out$ele = NA_real_
   report = NULL
-  spacing = stats::median(diff(rs))
   slopes = seq(-slope_clip, slope_clip, by = 0.01)
   v_top = max(tobler_speed(slopes, params) * tol_factor * sqrt(1 + slopes^2))
-  limit = Inf # finest spacing that any of the rounds needs
+  given = list(xy = rxy, z = rz, s = rs)
+  behind = FALSE
 
   for (g in unique(group)) {
     rows = which(group == g)
     oxy = to_metric(data$lon[rows], data$lat[rows], epsg)
     t = data$time[rows]
     n = length(rows)
-    interval = diff(t)
-    limit = min(limit, 0.5 * v_top * stats::median(interval[which(interval > 0)]), na.rm = TRUE)
+    rs = given$s
+    m = length(rs)
     if (n * m > max_cells) {
       stop("Round with ", n, " readings and a reference of ", m, " vertices exceeds 'max_cells'; ",
            "split the stream into rounds or use a coarser reference.", call. = FALSE)
     }
+
+    # vertices close enough for the speed ceiling to span 8 between two readings
+    interval = diff(t)
+    interval = interval[which(interval > 0)]
+    reach = if (length(interval) > 0) v_top * stats::median(interval) else Inf
+    fine = refine_line(given, max(reach / 8, rs[length(rs)] / (max_cells / n - nrow(given$xy))))
+    behind = behind || stats::median(diff(fine$s)) > reach / 2
+    rxy = fine$xy
+    rz = fine$z
+    rs = fine$s
+    m = length(rs)
 
     # orthogonal projection of every reading on the reference line
     proj = project_on_line(oxy[, 1], oxy[, 2], rxy[, 1], rxy[, 2], rs)
@@ -165,10 +179,14 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
     j = path$j
     j_ref = ord[j]
 
-    out$lon[rows] = reference$lon[j_ref]
-    out$lat[rows] = reference$lat[j_ref]
+    # rows of the reference, and its own coordinates at its own vertices
+    row = findInterval(rs[j_ref], (given$s[-1] + given$s[-length(given$s)]) / 2) + 1
+    exact = given$s[row] == rs[j_ref]
+    ll = to_lonlat(rxy[j_ref, 1], rxy[j_ref, 2], epsg)
+    out$lon[rows] = ifelse(exact, reference$lon[row], ll[, "lon"])
+    out$lat[rows] = ifelse(exact, reference$lat[row], ll[, "lat"])
     out$ele[rows] = rz[j_ref]
-    out$ref_index[rows] = j_ref
+    out$ref_index[rows] = row
     out$s_ref[rows] = rs[j_ref]
     out$offset_d[rows] = sqrt((oxy[, 1] - rxy[j_ref, 1])^2 + (oxy[, 2] - rxy[j_ref, 2])^2)
     # decompose the offset along and across the local direction of travel
@@ -194,8 +212,8 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
     out$speed_total[rows] = ifelse(ok, sqrt(ds^2 + dz^2) / dt, NA)
     out$slope_ref[rows] = ifelse(!is.na(ds) & ds > 0, dz / ds, NA)
 
-    load = tabulate(j, nbins = m)
-    cap = max(2, ceiling(n / m))
+    load = tabulate(row, nbins = length(given$s))
+    cap = max(2, ceiling(n / length(given$s)))
     slope_c = pmin(pmax(ifelse(!is.na(ds) & ds > 0, dz / ds, 0), -slope_clip), slope_clip)
     ceiling_h = tobler_speed(slope_c, params) * tol_factor
     at_ceiling = ok & ds > 0 & (ds / dt) >= 0.98 * ceiling_h
@@ -213,15 +231,29 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
     ))
   }
 
-  if (spacing > limit) {
-    warning("The reference is coarse for this stream (median spacing ", round(spacing, 1), " m): the match advances by ",
-            "whole vertices and can fall behind. Resample the reference to ", signif(limit, 2), " m or finer.", call. = FALSE)
+  if (behind) {
+    warning("The reference is too coarse for this stream and 'max_cells' does not allow to refine it: the match can ",
+            "fall behind. Split the stream into rounds or raise 'max_cells'.", call. = FALSE)
   }
   if (!has_ele) {
     out$ele = out$speed_v = out$slope_ref = NA_real_ # the reference has none
   }
   attr(out, "match_report") = report
   out
+}
+
+# Line with vertices at most `step` metres apart: the ones it has, and others
+# interpolated on its segments
+refine_line = function(line, step) {
+  len = diff(line$s)
+  parts = if (step > 0) pmax(1, ceiling(len / step)) else 1
+  if (all(parts == 1)) {
+    return(line)
+  }
+  i = c(rep(seq_along(len), parts), length(line$s))
+  u = c((sequence(parts) - 1) / rep(parts, parts), 0)
+  mid = function(v) v[i] + u * (v[pmin(i + 1, length(v))] - v[i])
+  list(xy = cbind(x = mid(line$xy[, 1]), y = mid(line$xy[, 2])), z = mid(line$z), s = mid(line$s))
 }
 
 # Orthogonal projection of points on a polyline: distance along the line (s)
@@ -260,6 +292,26 @@ viterbi_match = function(ox, oy, oz, t, gx, gy, gz, gs, params, lambda, tol_fact
     u
   }
 
+  # cost of advancing k vertices in dt seconds, Inf when not allowed
+  cost = function(k, dt) {
+    from = 1:(m - k)
+    to = from + k
+    ds = gs[to] - gs[from]
+    dz = gz[to] - gz[from]
+    slope = ifelse(ds > 0, dz / ds, 0)
+    slope_c = pmin(pmax(slope, -slope_clip), slope_clip)
+    vh_c = tobler_speed(slope_c, params) * tol_factor
+    allowed = ds == 0 | sqrt(ds^2 + dz^2) / dt <= vh_c * sqrt(1 + slope_c^2) + 1e-9
+    vh = tobler_speed(slope, params) * tol_factor
+    excess = pmax(ds / dt - vh, 0)
+    pen = excess^2 * (1 + slope^2 + (1 + slope^2)) / lambda^2
+    pen[ds == 0] = 0
+    pen[!allowed] = Inf
+    pen
+  }
+  costs = list() # by interval, because a recording repeats a few of them
+  room = 2e7     # numbers kept in memory
+
   D = unary(1)
   back = matrix(0L, nrow = n, ncol = m)
   for (i in seq_len(n)[-1]) {
@@ -267,26 +319,21 @@ viterbi_match = function(ox, oy, oz, t, gx, gy, gz, gs, params, lambda, tol_fact
     best = D
     arg = seq_len(m)
     if (!is.na(dt) && dt > 0) {
-      reach = findInterval(gs + v_top * dt, gs)
-      k_max = max(reach - seq_len(m))
+      k_max = max(findInterval(gs + v_top * dt, gs) - seq_len(m))
+      key = format(dt, digits = 17)
+      kept = costs[[key]]
+      if (is.null(kept) && k_max * m <= room) {
+        kept = lapply(seq_len(k_max), cost, dt = dt)
+        costs[[key]] = kept
+        room = room - k_max * m
+      }
       for (k in seq_len(k_max)) {
+        pen = if (is.null(kept)) cost(k, dt) else kept[[k]]
         from = 1:(m - k)
-        to = from + k
-        ds = gs[to] - gs[from]
-        dz = gz[to] - gz[from]
-        slope = ifelse(ds > 0, dz / ds, 0)
-        slope_c = pmin(pmax(slope, -slope_clip), slope_clip)
-        vh_c = tobler_speed(slope_c, params) * tol_factor
-        allowed = ds == 0 | sqrt(ds^2 + dz^2) / dt <= vh_c * sqrt(1 + slope_c^2) + 1e-9
-        vh = tobler_speed(slope, params) * tol_factor
-        excess = pmax(ds / dt - vh, 0)
-        pen = excess^2 * (1 + slope^2 + (1 + slope^2)) / lambda^2
-        pen[ds == 0] = 0
         cand = D[from] + pen
-        cand[!allowed] = Inf
-        update = cand < best[to]
-        best[to[update]] = cand[update]
-        arg[to[update]] = from[update]
+        update = which(cand < best[from + k])
+        best[update + k] = cand[update]
+        arg[update + k] = update
       }
     }
     D = best + unary(i)

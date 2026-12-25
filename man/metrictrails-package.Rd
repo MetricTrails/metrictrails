@@ -17,8 +17,8 @@ cadence, ...). The recommended pipeline is:
 \item \code{\link[=uniform_stream]{uniform_stream()}}: apply the naming convention.
 \item \code{\link[=sanitize_stream]{sanitize_stream()}}: smooth the coordinates and flag implausible
 readings.
-\item \code{\link[=resample_stream]{resample_stream()}}: resample to a uniform spatial resolution derived
-from the Nyquist criterion (\code{\link[=resolution_stream]{resolution_stream()}}).
+\item \code{\link[=resample_stream]{resample_stream()}}: resample to a uniform spatial resolution, the same
+for every stream (\code{\link[=resolution_stream]{resolution_stream()}} describes the one it has).
 \item \code{\link[=ele_correction]{ele_correction()}}: replace elevation with values from a Digital
 Elevation Model (\code{\link[=get_dem]{get_dem()}}, \code{\link[=resample_dem]{resample_dem()}}).
 }
@@ -46,6 +46,11 @@ Useful links:
 }
 \author{
 \strong{Maintainer}: Raimundo Sanchez \email{raimundosanchezu@gmail.com} (\href{https://orcid.org/0000-0003-2242-1335}{ORCID})
+
+Authors:
+\itemize{
+  \item Raimundo Sanchez \email{raimundosanchezu@gmail.com} (\href{https://orcid.org/0000-0003-2242-1335}{ORCID})
+}
 
 }
 \keyword{internal}

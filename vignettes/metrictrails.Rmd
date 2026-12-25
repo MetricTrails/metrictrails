@@ -87,7 +87,7 @@ round(c(raw = summarise_stream(raw)$distance_2d, lengths))
 Every method removes part of the positional noise, which shortens the path.
 LOESS with its default span smooths the most.
 
-## 4. Resample: the Nyquist resolution
+## 4. Resample: a common resolution
 
 A watch that records every second produces a spatial resolution that is a
 random variable: the distance between readings is the speed times the
@@ -103,8 +103,10 @@ resolution_stream(clean)
 ```
 
 Its 0.9 quantile, `res`, is the finest uniform spacing that represents the
-path without inventing readings between sparse fixes. `resample_stream()`
-uses it by default:
+path without inventing readings between sparse fixes. It differs between recordings
+of the same path, so `resample_stream()` uses the same resolution for every
+stream, 5 m by default. For a stream studied alone, `res = "nyquist"` uses its
+own.
 
 ```{r}
 resampled = resample_stream(clean)
@@ -120,11 +122,11 @@ res = c(1, 2, 3, 5, 8, 13, 20, 30, 50, 80)
 distance = sapply(res, function(r) summarise_stream(resample_stream(clean, res = r))$distance_2d)
 plot(res, distance / 1000, log = "x", type = "b", pch = 19,
      xlab = "Resolution (m, log scale)", ylab = "Distance (km)")
-abline(v = attr(resampled, "res"), lty = 2)
+abline(v = resolution_stream(clean)$res, lty = 2)
 ```
 
-To compare several streams, resample all of them with one common resolution,
-at least the largest of their Nyquist resolutions:
+A common resolution at least as large as the Nyquist resolution of every stream
+does not add interpolated readings to any of them:
 
 ```{r}
 streams = list(activity = clean, route = read_stream(route_file))
@@ -132,7 +134,7 @@ resolution_stream(streams)[, c("stream", "q50", "res")]
 common = max(resolution_stream(streams)$res)
 ```
 
-The route was drawn with sparse vertices, so it sets the common resolution.
+The route was drawn with sparse vertices, so it would set that resolution.
 
 `fractal_stream()` summarises the same behaviour as a fractal dimension
 (divider method):

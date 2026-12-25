@@ -21,8 +21,8 @@ common resolution to make the streams comparable.
 }
 \description{
 Describes the distribution of the horizontal distance between consecutive
-readings (\code{delta_d}, 2D, in metres) and derives the Nyquist resolution used
-by \code{\link[=resample_stream]{resample_stream()}}.
+readings (\code{delta_d}, 2D, in metres) and derives the Nyquist resolution of
+the stream.
 
 A GNSS device that records at a fixed rate (e.g. 1 Hz) produces a spatial
 resolution that is a random variable: \code{delta_d} is the speed times the
@@ -31,7 +31,8 @@ sampling interval. Readings with \code{delta_d < idle} (stops) are excluded.
 The spacing \code{res} is a high quantile (\code{q}) of \code{delta_d}. Spatial features
 with wavelength of at least \code{2 * res} are resolved almost everywhere along
 the track, and a uniform grid with spacing \code{res} represents exactly that
-band (its Nyquist wavelength is \code{2 * res}). A finer grid would add
+band (its Nyquist wavelength is \code{2 * res}). It describes one recording: two
+recordings of the same path have different values. A finer grid would add
 interpolated readings between sparse fixes; a coarser grid would discard
 resolved information.
 

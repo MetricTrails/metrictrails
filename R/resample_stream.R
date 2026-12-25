@@ -2,8 +2,8 @@
 #'
 #' @description
 #' Describes the distribution of the horizontal distance between consecutive
-#' readings (`delta_d`, 2D, in metres) and derives the Nyquist resolution used
-#' by [resample_stream()].
+#' readings (`delta_d`, 2D, in metres) and derives the Nyquist resolution of
+#' the stream.
 #'
 #' A GNSS device that records at a fixed rate (e.g. 1 Hz) produces a spatial
 #' resolution that is a random variable: `delta_d` is the speed times the
@@ -12,7 +12,8 @@
 #' The spacing `res` is a high quantile (`q`) of `delta_d`. Spatial features
 #' with wavelength of at least `2 * res` are resolved almost everywhere along
 #' the track, and a uniform grid with spacing `res` represents exactly that
-#' band (its Nyquist wavelength is `2 * res`). A finer grid would add
+#' band (its Nyquist wavelength is `2 * res`). It describes one recording: two
+#' recordings of the same path have different values. A finer grid would add
 #' interpolated readings between sparse fixes; a coarser grid would discard
 #' resolved information.
 #'
@@ -84,18 +85,20 @@ resolution_stream = function(data, q = 0.9, idle = 0.1) {
 #' result does not depend on how fast the athlete moved or on the recording
 #' rate of the device (the "defractalizer").
 #'
-#' By default the resolution is derived from the stream itself with
-#' [resolution_stream()] (`res = "nyquist"`): the `q`-quantile of the distance
-#' between consecutive moving readings. Streams resampled at different
-#' resolutions are not directly comparable; to compare several streams, pass
-#' the same numeric `res` to all of them (at least the largest of their Nyquist
-#' resolutions).
+#' Distance depends on the resolution, so streams are comparable only at the
+#' same `res`. The default is the same for every stream, 5 m. With
+#' `res = "nyquist"` the resolution is the one of the stream itself
+#' ([resolution_stream()]), the `q`-quantile of the distance between consecutive
+#' moving readings. That suits a stream studied alone: across recordings of one
+#' course it brings back the differences between devices that the resampling is
+#' meant to remove.
 #'
 #' Methods:
 #'
 #' * `"arclength"` (default): points are placed every `L / floor(L / res)`
 #'   metres along the 2D path of length `L` (a spacing equal to or slightly
-#'   larger than `res`, keeping both ends), as in `defractalize()` of Sanchez,
+#'   larger than `res`, keeping both ends; a segment shorter than `res` keeps
+#'   only its ends), as in `defractalize()` of Sanchez,
 #'   Nieto-Jimenez & Riveros-Matthey (2025).
 #' * `"simplify"`: the path is densified to 0.2 m and then simplified with the
 #'   Douglas-Peucker algorithm using `res` as tolerance, as in Sanchez et al.
@@ -106,10 +109,13 @@ resolution_stream = function(data, q = 0.9, idle = 0.1) {
 #' [sanitize_stream()]) to avoid aliasing. `time`, `timestamp`, `ele` and
 #' every other numeric column are interpolated linearly along the 2D distance;
 #' other columns take the value of the preceding original reading. Elevation is
-#' expected to be replaced from a DEM afterwards ([ele_correction()]).
+#' expected to be replaced from a DEM afterwards ([ele_correction()]). A stop is
+#' one point of the path and takes its mean time, except at the ends of a
+#' segment, which keep the first and last times. Segments that do not move are
+#' left out.
 #'
 #' @param data A stream with `lon` and `lat`.
-#' @param res Target resolution in metres, or `"nyquist"`.
+#' @param res Target resolution in metres (5 by default), or `"nyquist"`.
 #' @param q Quantile used when `res = "nyquist"`.
 #' @param method `"arclength"` or `"simplify"`.
 #' @param idle Distance (m) below which a reading is idle (see
@@ -137,7 +143,7 @@ resolution_stream = function(data, q = 0.9, idle = 0.1) {
 #' stream = read_stream(f) %>% uniform_stream() %>% sanitize_stream()
 #' resampled = resample_stream(stream)
 #' attr(resampled, "res")
-resample_stream = function(data, res = "nyquist", q = 0.9,
+resample_stream = function(data, res = 5, q = 0.9,
                            method = c("arclength", "simplify"), idle = 0.1) {
   method = match.arg(method)
   check_columns(data, c("lon", "lat"), "resample_stream")
@@ -168,10 +174,10 @@ resample_stream = function(data, res = "nyquist", q = 0.9,
     y = xy[rows, 2]
     s_orig = c(0, cumsum(sqrt(diff(x)^2 + diff(y)^2)))
     total = s_orig[length(s_orig)]
-    if (length(rows) < 2 || total < res) next
+    if (length(rows) < 2 || total == 0) next
 
     if (method == "arclength") {
-      n_step = floor(total / res)
+      n_step = max(1, floor(total / res))
       s_new = seq(0, total, length.out = n_step + 1)
     } else {
       s_dense = seq(0, total, length.out = ceiling(total / 0.2) + 1)
@@ -204,10 +210,12 @@ resample_stream = function(data, res = "nyquist", q = 0.9,
         NA_real_
       }
     }
+    if ("time" %in% numeric_cols) piece$time = keep_ends(piece$time, data$time[rows])
     for (col in time_cols) {
       v = as.numeric(data[[col]][rows])
       ok = !is.na(v)
       value = if (sum(ok) >= 2) stats::approx(s_orig[ok], v[ok], xout = s_new, ties = mean, rule = 2)$y else NA_real_
+      value = keep_ends(value, v[ok])
       piece[[col]] = as.POSIXct(value, origin = "1970-01-01", tz = "UTC")
     }
     for (col in other_cols) {
@@ -221,11 +229,18 @@ resample_stream = function(data, res = "nyquist", q = 0.9,
   }
   out = do.call(rbind, pieces)
   if (is.null(out)) {
-    stop("No segment is longer than 'res'.", call. = FALSE)
+    stop("The stream does not move.", call. = FALSE)
   }
 
   first = intersect(c("lon", "lat", "ele", "timestamp", "time"), names(out))
   out = out[, c(first, setdiff(names(out), first))]
   attr(out, "res") = res
   out
+}
+
+# First and last values of a segment, which the average over a stop moves inwards
+keep_ends = function(value, original) {
+  original = original[!is.na(original)]
+  if (length(original) >= 2) value[c(1, length(value))] = original[c(1, length(original))]
+  value
 }

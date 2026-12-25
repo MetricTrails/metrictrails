@@ -32,7 +32,8 @@ test_that("coarser resolution shortens the path (fractal effect)", {
   l1 = path_length(resample_stream(act, res = 1))
   l20 = path_length(resample_stream(act, res = 20))
   expect_lt(l20, l1)
-  nyq = resample_stream(act)
+  expect_equal(attr(resample_stream(act), "res"), 5) # the same for every stream
+  nyq = resample_stream(act, res = "nyquist")
   expect_equal(attr(nyq, "res"), resolution_stream(act)$res)
 })
 
@@ -61,4 +62,21 @@ test_that("resample_stream explains missing coordinates and a missing resolution
   gap$lon[5] = NA
   expect_error(resample_stream(gap, res = 5), "missing coordinates")
   expect_error(resample_stream(act, res = NA_real_), "positive number")
+})
+
+test_that("segments shorter than the resolution keep their ends", {
+  line = tibble::tibble(lon = -70.6 + (0:99) * 2 / 93000, lat = -33.4, time = 0:99, segment = rep(1:20, each = 5))
+  r = resample_stream(line, res = 50)
+  expect_equal(nrow(r), 40)
+  expect_equal(summarise_stream(r)$distance_2d, summarise_stream(line)$distance_2d, tolerance = 1e-6)
+  expect_error(resample_stream(line[c(1, 1, 1), ]), "does not move")
+})
+
+test_that("stops at the ends keep the duration", {
+  stop = tibble::tibble(lon = -70.6 + c(rep(0, 30), 1:100, rep(100, 30)) * 3 / 93000, lat = -33.4, time = 0:159)
+  stop$timestamp = as.POSIXct("2026-01-01", tz = "UTC") + stop$time
+  r = resample_stream(stop, res = 5)
+  expect_equal(range(r$time), c(0, 159))
+  expect_equal(range(r$timestamp), range(stop$timestamp))
+  expect_true(all(diff(r$time) > 0))
 })

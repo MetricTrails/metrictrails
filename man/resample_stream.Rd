@@ -6,7 +6,7 @@
 \usage{
 resample_stream(
   data,
-  res = "nyquist",
+  res = 5,
   q = 0.9,
   method = c("arclength", "simplify"),
   idle = 0.1
@@ -15,7 +15,7 @@ resample_stream(
 \arguments{
 \item{data}{A stream with \code{lon} and \code{lat}.}
 
-\item{res}{Target resolution in metres, or \code{"nyquist"}.}
+\item{res}{Target resolution in metres (5 by default), or \code{"nyquist"}.}
 
 \item{q}{Quantile used when \code{res = "nyquist"}.}
 
@@ -33,18 +33,20 @@ Resamples each segment of a stream along its horizontal 2D path, so that the
 result does not depend on how fast the athlete moved or on the recording
 rate of the device (the "defractalizer").
 
-By default the resolution is derived from the stream itself with
-\code{\link[=resolution_stream]{resolution_stream()}} (\code{res = "nyquist"}): the \code{q}-quantile of the distance
-between consecutive moving readings. Streams resampled at different
-resolutions are not directly comparable; to compare several streams, pass
-the same numeric \code{res} to all of them (at least the largest of their Nyquist
-resolutions).
+Distance depends on the resolution, so streams are comparable only at the
+same \code{res}. The default is the same for every stream, 5 m. With
+\code{res = "nyquist"} the resolution is the one of the stream itself
+(\code{\link[=resolution_stream]{resolution_stream()}}), the \code{q}-quantile of the distance between consecutive
+moving readings. That suits a stream studied alone: across recordings of one
+course it brings back the differences between devices that the resampling is
+meant to remove.
 
 Methods:
 \itemize{
 \item \code{"arclength"} (default): points are placed every \code{L / floor(L / res)}
 metres along the 2D path of length \code{L} (a spacing equal to or slightly
-larger than \code{res}, keeping both ends), as in \code{defractalize()} of Sanchez,
+larger than \code{res}, keeping both ends; a segment shorter than \code{res} keeps
+only its ends), as in \code{defractalize()} of Sanchez,
 Nieto-Jimenez & Riveros-Matthey (2025).
 \item \code{"simplify"}: the path is densified to 0.2 m and then simplified with the
 Douglas-Peucker algorithm using \code{res} as tolerance, as in Sanchez et al.
@@ -56,7 +58,10 @@ than \code{res}; the stream should be low-pass filtered before (see
 \code{\link[=sanitize_stream]{sanitize_stream()}}) to avoid aliasing. \code{time}, \code{timestamp}, \code{ele} and
 every other numeric column are interpolated linearly along the 2D distance;
 other columns take the value of the preceding original reading. Elevation is
-expected to be replaced from a DEM afterwards (\code{\link[=ele_correction]{ele_correction()}}).
+expected to be replaced from a DEM afterwards (\code{\link[=ele_correction]{ele_correction()}}). A stop is
+one point of the path and takes its mean time, except at the ends of a
+segment, which keep the first and last times. Segments that do not move are
+left out.
 }
 \examples{
 f = system.file("extdata", "gpx_activity.gpx", package = "metrictrails")
