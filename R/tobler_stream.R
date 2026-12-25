@@ -139,7 +139,11 @@ tobler_stream = function(data, tau = 0.9, method = c("pinball", "binned"),
 tobler_speed = function(slope, params) {
   p = unlist(params[c("v1", "m1", "c_plus", "c_minus")])
   if (any(is.na(p))) {
-    p = as.numeric(params)[1:4]
+    p = as.numeric(params)
+    p = p[seq_len(min(length(p), 4))]
+  }
+  if (length(p) != 4) {
+    stop("'params' must be one set of v1, m1, c_plus and c_minus.", call. = FALSE)
   }
   p = unname(p)
   ifelse(slope >= p[2],

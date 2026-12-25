@@ -49,7 +49,8 @@ distance term.}
 The stream with:
 \itemize{
 \item \code{lon}, \code{lat}, \code{ele}: position of the matched reference vertex (the
-original values are kept in \code{lon_obs}, \code{lat_obs}, \code{ele_obs});
+original values are kept in \code{lon_obs}, \code{lat_obs}, \code{ele_obs}); \code{ele} is \code{NA}
+when the reference has no elevation;
 \item \code{ref_index}, \code{s_ref}: matched vertex and its distance along the reference;
 \item \code{offset_d}: horizontal distance between the original reading and the
 matched vertex (m);

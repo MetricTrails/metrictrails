@@ -58,6 +58,9 @@ get_dem = function(data, z = NULL, res = 1, method = "bilinear", buffer = 500, m
     warning("'z' is ignored: the DEM is no longer read from the Terrain Tiles.", call. = FALSE)
   }
   epsg = utm_epsg(data$lon, data$lat)
+  if (diff(range(data$lon, na.rm = TRUE)) > 180) {
+    stop("get_dem() cannot cover both sides of the antimeridian; use ele_correction() without 'dem'.", call. = FALSE)
+  }
   crs = paste0("EPSG:", epsg)
   xy = to_metric(data$lon, data$lat, epsg)
   box = c(min(xy[, 1], na.rm = TRUE) - buffer, max(xy[, 1], na.rm = TRUE) + buffer,

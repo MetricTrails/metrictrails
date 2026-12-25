@@ -43,3 +43,37 @@ test_that("sanitize_stream works without time and with a Tobler ceiling", {
   s2 = sanitize_stream(act, method = "none", tobler = tob)
   expect_gte(sum(s2$flag_speed), sum(sanitize_stream(act, method = "none")$flag_speed))
 })
+
+test_that("a missing time does not remove the position of any reading", {
+  for (i in c(1, 100)) {
+    late = act[1:300, ]
+    late$time[i] = NA
+    for (m in c("kalman", "loess", "gaussian", "savgol", "pipeline", "none")) {
+      for (action in c("flag", "interpolate")) {
+        s = sanitize_stream(late, method = m, action = action)
+        expect_false(anyNA(s$lon))
+        expect_lt(max(abs(s$lon - late$lon), abs(s$lat - late$lat)), 5e-4)
+      }
+    }
+  }
+})
+
+test_that("a time that never increases is ignored with a warning", {
+  still = act[1:300, ]
+  still$time = 0
+  expect_warning(s <- sanitize_stream(still, action = "drop"), "without time")
+  expect_equal(nrow(s), 300)
+  still$time = NA_real_
+  expect_warning(s <- sanitize_stream(still), "without time")
+  expect_false(anyNA(s$lon))
+})
+
+test_that("short segments are smoothed or refused, never displaced", {
+  for (n in c(6, 10, 24)) {
+    s = sanitize_stream(act[1:n, ], method = "pipeline")
+    expect_lt(max(abs(s$lon - act$lon[1:n])), 5e-4)
+  }
+  expect_error(sanitize_stream(act[1:30, ], method = "loess"), "alpha")
+  expect_error(sanitize_stream(act[1:100, ], method = "gaussian", bandwidth = 0), "bandwidth")
+  expect_error(sanitize_stream(act[1:100, ], method = "savgol", sg_window = 3, sg_order = 5), "sg_order")
+})

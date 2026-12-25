@@ -104,7 +104,8 @@ detect_stream = function(data, route, tolerance = 50, min_completion = 1, min_co
       if (end - start < 2) next
       sub = dxy[start:end, , drop = FALSE]
       covered = nearest_neighbour(rxy, sub)$dist <= tolerance
-      rho = suppressWarnings(stats::cor(seq_len(end - start + 1), nearest[start:end], method = "spearman"))
+      rho = suppressWarnings(stats::cor(seq_len(end - start + 1), nearest[start:end], method = "spearman",
+                                        use = "pairwise.complete.obs"))
       passes = rbind(passes, data.frame(
         start_row = start,
         end_row = end,

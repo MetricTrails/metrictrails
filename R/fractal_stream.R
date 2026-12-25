@@ -50,7 +50,7 @@
 #' fd$scaling
 fractal_stream = function(data, scales = NULL, n_scales = 10) {
   check_columns(data, c("lon", "lat"), "fractal_stream")
-  ok = !is.na(data$lon) & !is.na(data$lat)
+  ok = valid_position(data$lon, data$lat)
   data = data[ok, ]
   epsg = utm_epsg(data$lon, data$lat)
   xy = to_metric(data$lon, data$lat, epsg)
@@ -70,6 +70,10 @@ fractal_stream = function(data, scales = NULL, n_scales = 10) {
       stop("The path is too short for its resolution to estimate a fractal dimension.", call. = FALSE)
     }
     scales = exp(seq(log(r_min), log(r_max), length.out = n_scales))
+  }
+
+  if (!is.numeric(scales) || any(!is.finite(scales)) || any(scales <= 0)) {
+    stop("'scales' must be positive numbers.", call. = FALSE)
   }
 
   n_steps = numeric(length(scales))

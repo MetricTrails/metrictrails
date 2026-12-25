@@ -86,3 +86,27 @@ test_that("locate_stream projects readings on the reference", {
   east = tibble::tibble(lon = -70.6 + 20 / 93000, lat = -33.395)
   expect_lt(locate_stream(east, north)$offset_cross, 0)
 })
+
+test_that("a missing coordinate does not change the direction of a pass", {
+  out = tibble::tibble(lon = -70.6 + (0:300) * 5 / 93000, lat = -33.4)
+  back = out[301:1, ]
+  back$lon[100] = NA
+  expect_equal(detect_stream(back, out)$direction, "reverse")
+  back$lon = NA_real_
+  expect_error(compare_stream(out, back), "valid coordinates")
+})
+
+test_that("match_stream does not invent an elevation, and explains what it cannot match", {
+  ref = tibble::tibble(lon = -70.6 + (0:200) / 93000, lat = -33.4)
+  obs = tibble::tibble(lon = -70.6 + seq(0, 200, 2) / 93000, lat = -33.4, ele = 800, time = 0:100)
+  flat = c(v1 = 3.5, m1 = 0, c_plus = 3, c_minus = -3)
+  m = match_stream(obs, ref, flat)
+  expect_lt(max(m$offset_d), 1)
+  expect_true(all(is.na(m$ele)))
+  expect_true(all(is.na(m$slope_ref)))
+  expect_error(match_stream(obs, ref, flat, dims = 3), "ele")
+  expect_lt(match_stream(obs[50, ], ref, flat)$offset_d, 1)
+  expect_error(match_stream(obs, ref[1, ], flat), "2 readings")
+  obs$lon[5] = NA
+  expect_error(match_stream(obs, ref, flat), "missing coordinates")
+})

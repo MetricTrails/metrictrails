@@ -62,7 +62,7 @@ uniform_stream = function(data) {
   hit = which(tolower(names(data)) == "time")
   if (length(hit) == 1) {
     names(data)[hit] = "time"
-    if (inherits(data$time, c("POSIXct", "POSIXlt", "Date")) || is.character(data$time)) {
+    if (inherits(data$time, c("POSIXct", "POSIXlt", "Date")) || is.character(data$time) || is.factor(data$time)) {
       if ("timestamp" %in% names(data)) {
         stop("Both 'timestamp' and a date-time 'time' column are present.", call. = FALSE)
       }
@@ -71,6 +71,12 @@ uniform_stream = function(data) {
   }
 
   check_columns(data, c("lon", "lat"), "uniform_stream")
+  # a factor is read by its labels, not by its codes
+  for (col in names(data)) {
+    if (col %in% c("lon", "lat", "ele", "timestamp", "time") && is.factor(data[[col]])) {
+      data[[col]] = as.character(data[[col]])
+    }
+  }
   data$lon = as.numeric(data$lon)
   data$lat = as.numeric(data$lat)
   if ("ele" %in% names(data)) {
@@ -79,7 +85,9 @@ uniform_stream = function(data) {
 
   if ("timestamp" %in% names(data)) {
     ts = data$timestamp
-    if (is.character(ts)) {
+    if (is.character(ts) && any(grepl("\\d{2}:\\d{2}.*[+-]\\d{2}:?\\d{2}$", ts))) {
+      ts = as.POSIXct(iso_seconds(ts), origin = "1970-01-01", tz = "UTC") # with time offsets
+    } else if (is.character(ts)) {
       ts = as.POSIXct(gsub("T", " ", sub("Z$", "", ts)), tz = "UTC")
     }
     ts = as.POSIXct(ts, tz = "UTC")

@@ -36,6 +36,11 @@
 #' nrow(read_stream(out)) == nrow(route)
 write_stream = function(data, file, name = NULL, desc = NULL) {
   check_columns(data, c("lon", "lat"), "write_stream")
+  ok = !is.na(data$lon) & !is.na(data$lat)
+  if (!all(ok)) {
+    warning(sum(!ok), " readings have no position and are not written.", call. = FALSE)
+    data = data[ok, ]
+  }
   format = tolower(sub("^.*\\.", "", basename(file)))
   out = switch(format,
                gpx = gpx_lines(data, name, desc),
@@ -63,7 +68,7 @@ element = function(tag, value) {
 # a numeric column as text; NA when the stream does not have it
 column_text = function(data, column, digits) {
   v = if (column %in% names(data)) as.numeric(data[[column]]) else rep(NA_real_, nrow(data))
-  ifelse(is.na(v), NA_character_, sprintf("%.*f", as.integer(digits), v))
+  ifelse(!is.finite(v), NA_character_, sprintf("%.*f", as.integer(digits), v))
 }
 
 sensor_text = function(data, column) column_text(data, column, SENSOR_DIGITS[[column]])

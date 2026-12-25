@@ -76,3 +76,42 @@ test_that("fractal_stream recovers known dimensions", {
   expect_gt(s$fractal_dim, 1)
   expect_lt(s$fractal_dim, 1.5)
 })
+
+test_that("one invalid coordinate does not change the projection of the others", {
+  bad = act[1:300, ]
+  bad$lon[150] = 180
+  bad$lat[150] = 180 # what some devices write without a fix
+  expect_equal(attr(project_stream(bad), "epsg"), 32719)
+  expect_equal(resolution_stream(bad)$q50, resolution_stream(act[1:300, ])$q50, tolerance = 0.02)
+  bad$lon[150] = Inf
+  expect_equal(resolution_stream(bad)$q50, resolution_stream(act[1:300, ])$q50, tolerance = 0.02)
+})
+
+test_that("a stream across the antimeridian is projected in a zone next to it", {
+  s = tibble::tibble(lon = seq(179.99, 180.01, length.out = 200), lat = -17)
+  s$lon = ifelse(s$lon > 180, s$lon - 360, s$lon)
+  expect_true(attr(project_stream(s), "epsg") %in% c(32701, 32760))
+  beside = tibble::tibble(lon = seq(179.95, 179.97, length.out = 200), lat = -17)
+  expect_equal(summarise_stream(s)$distance_2d, summarise_stream(beside)$distance_2d, tolerance = 1e-3)
+  expect_error(get_dem(s), "antimeridian")
+})
+
+test_that("streams that cannot be measured give a clear error", {
+  expect_error(differential_stream(act[0, ]), "valid coordinates")
+  expect_error(project_stream(data.frame(lon = "-70.5", lat = "-33.4")), "numeric")
+  expect_error(sanitize_stream(data.frame(lon = c("1", "2", "3"), lat = 1:3)), "numeric")
+  gap = act[1:300, ]
+  gap$lon[5] = Inf
+  expect_gt(fractal_stream(gap)$dimension, 1)
+  gap$lon[5] = NA
+  expect_error(summarise_stream(gap), "missing coordinates")
+  expect_error(summarise_stream(act, window = 0), "window")
+  expect_error(fractal_stream(act[1:100, ], scales = c(-5, 10)), "scales")
+})
+
+test_that("tobler_speed refuses parameters that are not one set of four", {
+  p = data.frame(v1 = c(3, 4), m1 = 0, c_plus = 3, c_minus = -3)
+  expect_equal(tobler_speed(0, p[1, ]), 3)
+  expect_error(tobler_speed(0, p), "one set")
+  expect_error(tobler_speed(0, c(3, 0)), "one set")
+})

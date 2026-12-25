@@ -45,3 +45,20 @@ test_that("simplify method and segments", {
   expect_equal(sort(unique(r$segment)), c(1, 2))
   expect_error(resample_stream(act, res = -1), "positive")
 })
+
+test_that("columns called x and y do not replace the position", {
+  extra = act[1:300, ]
+  extra$x = seq_len(300)
+  extra$y = -1
+  a = resample_stream(extra, res = 5)
+  b = resample_stream(act[1:300, ], res = 5)
+  expect_equal(a[, names(b)], b, ignore_attr = TRUE)
+  expect_equal(range(a$x), c(1, 300))
+})
+
+test_that("resample_stream explains missing coordinates and a missing resolution", {
+  gap = act[1:300, ]
+  gap$lon[5] = NA
+  expect_error(resample_stream(gap, res = 5), "missing coordinates")
+  expect_error(resample_stream(act, res = NA_real_), "positive number")
+})

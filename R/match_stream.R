@@ -46,7 +46,8 @@
 #'
 #' @return The stream with:
 #' * `lon`, `lat`, `ele`: position of the matched reference vertex (the
-#'   original values are kept in `lon_obs`, `lat_obs`, `ele_obs`);
+#'   original values are kept in `lon_obs`, `lat_obs`, `ele_obs`); `ele` is `NA`
+#'   when the reference has no elevation;
 #' * `ref_index`, `s_ref`: matched vertex and its distance along the reference;
 #' * `offset_d`: horizontal distance between the original reading and the
 #'   matched vertex (m);
@@ -88,18 +89,23 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
                         max_cells = 5e7) {
   direction = match.arg(direction)
   check_columns(data, c("lon", "lat", "time", if (dims == 3) "ele", by), "match_stream")
-  check_columns(reference, c("lon", "lat"), "match_stream")
+  check_columns(reference, c("lon", "lat", if (dims == 3) "ele"), "match_stream")
   data = tibble::as_tibble(data)
 
   # reference arrays (metres)
   epsg = utm_epsg(reference$lon, reference$lat)
   rxy = to_metric(reference$lon, reference$lat, epsg)
-  rz = if ("ele" %in% names(reference)) reference$ele else rep(0, nrow(reference))
+  has_ele = "ele" %in% names(reference)
+  rz = if (has_ele) reference$ele else rep(0, nrow(reference))
   if (any(is.na(rxy)) || any(is.na(rz))) {
     stop("The reference has missing coordinates or elevations.", call. = FALSE)
   }
+  if (nrow(rxy) < 2) {
+    stop("The reference needs at least 2 readings.", call. = FALSE)
+  }
   rs = c(0, cumsum(sqrt(diff(rxy[, 1])^2 + diff(rxy[, 2])^2)))
   m = nrow(rxy)
+  check_positions(to_metric(data$lon, data$lat, epsg), "match_stream")
 
   if (is.null(by)) {
     group = rep(1L, nrow(data))
@@ -198,6 +204,9 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
     ))
   }
 
+  if (!has_ele) {
+    out$ele = out$speed_v = out$slope_ref = NA_real_ # the reference has none
+  }
   attr(out, "match_report") = report
   out
 }
@@ -240,7 +249,7 @@ viterbi_match = function(ox, oy, oz, t, gx, gy, gz, gs, params, lambda, tol_fact
 
   D = unary(1)
   back = matrix(0L, nrow = n, ncol = m)
-  for (i in 2:n) {
+  for (i in seq_len(n)[-1]) {
     dt = t[i] - t[i - 1]
     best = D
     arg = seq_len(m)
@@ -273,7 +282,7 @@ viterbi_match = function(ox, oy, oz, t, gx, gy, gz, gs, params, lambda, tol_fact
 
   j = integer(n)
   j[n] = which.min(D)
-  for (i in n:2) {
+  for (i in rev(seq_len(n)[-1])) {
     j[i - 1] = back[i, j[i]]
   }
   list(j = j, objective = min(D))

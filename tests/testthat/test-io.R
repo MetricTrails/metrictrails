@@ -186,3 +186,41 @@ test_that("write_stream without time writes a KML line, and refuses TCX", {
   expect_error(write_stream(route, tempfile(fileext = ".tcx")), "TCX needs a time")
   expect_error(write_stream(route, tempfile(fileext = ".fit")), "GPX, TCX and KML")
 })
+
+test_that("GPX times keep their offset, and are UTC without one, in any time zone", {
+  f = tempfile(fileext = ".gpx")
+  time = c("2024-01-01T10:00:00Z", "2024-01-01T12:00:05+02:00", "2024-01-01T10:00:10")
+  writeLines(c('<?xml version="1.0"?>', '<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>',
+               paste0('<trkpt lat="-33.4" lon="-70.', 1:3, '"><time>', time, "</time></trkpt>"), "</trkseg></trk></gpx>"), f)
+  old = Sys.getenv("TZ", NA)
+  on.exit(if (is.na(old)) Sys.unsetenv("TZ") else Sys.setenv(TZ = old))
+  for (zone in c("UTC", "America/Santiago", "Australia/Sydney")) {
+    Sys.setenv(TZ = zone)
+    expect_equal(as.numeric(read_stream(f)$timestamp), as.numeric(as.POSIXct("2024-01-01 10:00:00", tz = "UTC")) + c(0, 5, 10))
+  }
+})
+
+test_that("read_stream names a GPX file that cannot be read", {
+  f = tempfile(fileext = ".gpx")
+  file.create(f)
+  expect_error(read_stream(f), basename(f), fixed = TRUE)
+})
+
+test_that("uniform_stream reads factors and time offsets", {
+  df = data.frame(lon = factor(c("-70.5", "-70.6")), lat = factor(c("-33.4", "-33.5")), ele = factor(c("800", "700")),
+                  time = factor(c("2024-01-01T10:00:00+02:00", "2024-01-01T08:00:05Z")))
+  u = uniform_stream(df)
+  expect_equal(u$lon, c(-70.5, -70.6))
+  expect_equal(u$ele, c(800, 700))
+  expect_equal(format(u$timestamp, "%H:%M:%S"), c("08:00:00", "08:00:05"))
+})
+
+test_that("write_stream leaves out readings without a position", {
+  s = read_stream(route_file)[1:5, ]
+  s$lon[3] = NA
+  for (format in c(".gpx", ".kml")) {
+    f = tempfile(fileext = format)
+    expect_warning(write_stream(s, f), "1 readings")
+    expect_equal(read_stream(f)$lon, s$lon[-3], tolerance = 1e-9)
+  }
+})

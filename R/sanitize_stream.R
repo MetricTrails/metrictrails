@@ -133,9 +133,7 @@ sanitize_stream = function(data,
   has_ele = "ele" %in% names(data)
 
   # ---- 1. flags on raw values ------------------------------------------------
-  flag_coord = is.na(data$lon) | is.na(data$lat) | abs(data$lat) > 90 | abs(data$lon) > 180 |
-    (data$lon == 0 & data$lat == 0)
-  flag_coord[is.na(flag_coord)] = TRUE
+  flag_coord = !valid_position(data$lon, data$lat) | (data$lon == 0 & data$lat == 0)
   n_coord = sum(flag_coord)
   data = data[!flag_coord, ]
   if (nrow(data) < 3) {
@@ -203,6 +201,13 @@ sanitize_stream = function(data,
         if (delta_d[rows[k - i + 1]] > edge_jump) flag_jump[rows[k - i + 1]] = TRUE
       }
     }
+  }
+
+  # a time that is missing, or the same, in every reading says nothing
+  if (has_time && all(is.na(speed))) {
+    warning("Time never increases: the stream is smoothed as a route without time.", call. = FALSE)
+    has_time = FALSE
+    flag_time[] = FALSE
   }
 
   # timestamps that imply impossible speeds for most readings are not physical
@@ -282,13 +287,19 @@ sanitize_stream = function(data,
   data
 }
 
-# Linear interpolation of the NA values of y along x (ends take the nearest value)
+# Linear interpolation of the NA values of y along x (ends take the nearest value).
+# Where x is missing too, the order of the readings is used.
 fill_linear = function(x, y) {
   ok = !is.na(y) & !is.na(x)
   if (sum(ok) < 2 || all(ok)) {
     return(y)
   }
-  y[!ok] = stats::approx(x[ok], y[ok], xout = x[!ok], rule = 2, ties = mean)$y
+  fill = is.na(y) & !is.na(x)
+  y[fill] = stats::approx(x[ok], y[ok], xout = x[fill], rule = 2, ties = mean)$y
+  if (anyNA(y)) {
+    fill = is.na(y)
+    y[fill] = stats::approx(which(!fill), y[!fill], xout = which(fill), rule = 2)$y
+  }
   y
 }
 
@@ -304,17 +315,25 @@ smooth_segment = function(x, y, z, t, method, has_time,
     return(list(x = k[, 1], y = k[, 2], z = zz))
   }
   if (method == "loess") {
+    if (floor(length(x) * alpha + 1e-5) < 2) {
+      stop("method = \"loess\" needs a larger 'alpha' for a segment of ", length(x),
+           " readings: the span covers fewer than 2.", call. = FALSE)
+    }
     fit = function(v) {
       ok = !is.na(v)
       m = stats::loess(v[ok] ~ t[ok], span = alpha, family = "gaussian",
                        control = stats::loess.control(surface = "direct"))
-      stats::predict(m, newdata = t)
+      # a reading without time has no fit and keeps its value
+      ifelse(is.na(t), v, stats::predict(m, newdata = t))
     }
     return(list(x = fit(x), y = fit(y), z = if (is.null(z)) NULL else fit(z)))
   }
   if (method == "gaussian") {
     if (!has_time) {
       stop("method = \"gaussian\" needs a 'time' column.", call. = FALSE)
+    }
+    if (!isTRUE(bandwidth > 0)) {
+      stop("'bandwidth' must be a positive number.", call. = FALSE)
     }
     return(list(x = gaussian_kernel(t, x, bandwidth), y = gaussian_kernel(t, y, bandwidth),
                 z = if (is.null(z)) NULL else gaussian_kernel(t, z, bandwidth)))
@@ -337,6 +356,7 @@ smooth_segment = function(x, y, z, t, method, has_time,
   derived = list(speed = speed, accel = c(NA, diff(speed)) / dt)
   if (!is.null(z)) derived$slope = c(NA, diff(z)) / dd
   outlier = rep(FALSE, length(x))
+  window = min(window, length(x))
   for (v in derived) {
     v[!is.finite(v)] = NA
     q = stats::quantile(v, c(0.25, 0.75), na.rm = TRUE)
@@ -449,13 +469,14 @@ pseudo_inverse = function(A) {
   s$v[, keep, drop = FALSE] %*% (t(s$u[, keep, drop = FALSE]) / s$d[keep])
 }
 
-# Nadaraya-Watson regression with a Gaussian kernel of standard deviation bw
+# Nadaraya-Watson regression with a Gaussian kernel of standard deviation bw.
+# Readings without time keep their value.
 gaussian_kernel = function(t, v, bw) {
   out = v
-  ok = !is.na(v)
+  ok = !is.na(v) & !is.na(t)
   tt = t[ok]
   vv = v[ok]
-  for (i in seq_along(t)) {
+  for (i in which(!is.na(t))) {
     near = abs(tt - t[i]) <= 4 * bw
     w = stats::dnorm(tt[near] - t[i], sd = bw)
     out[i] = sum(w * vv[near]) / sum(w)
@@ -468,6 +489,9 @@ gaussian_kernel = function(t, v, bw) {
 savgol = function(v, window, order) {
   n = length(v)
   if (window %% 2 == 0) window = window + 1
+  if (order >= window) {
+    stop("'sg_order' must be smaller than 'sg_window'.", call. = FALSE)
+  }
   if (n < window) return(v)
   half = (window - 1) / 2
   X = outer(-half:half, 0:order, "^")

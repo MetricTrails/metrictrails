@@ -61,6 +61,9 @@
 summarise_stream = function(data, by = NULL, idle = 0.1, fractal = FALSE,
                             window = 100, closed_tol = 50) {
   check_columns(data, c("lon", "lat", by), "summarise_stream")
+  if (!is.numeric(window) || length(window) != 1 || !is.finite(window) || window <= 0) {
+    stop("'window' must be a positive number.", call. = FALSE)
+  }
   data = tibble::as_tibble(data)
   if (is.null(by)) {
     group = rep(1L, nrow(data))
@@ -76,6 +79,7 @@ summarise_stream = function(data, by = NULL, idle = 0.1, fractal = FALSE,
     is_idle = d$delta_d < idle
     is_idle[1] = FALSE
     xy = to_metric(sub$lon, sub$lat, utm_epsg(sub$lon, sub$lat))
+    check_positions(xy, "summarise_stream")
     straight = sqrt((xy[nrow(xy), 1] - xy[1, 1])^2 + (xy[nrow(xy), 2] - xy[1, 2])^2)
 
     row = tibble::tibble(

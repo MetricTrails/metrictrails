@@ -9,6 +9,14 @@
 * `read_stream()` reads the sensors of a KML `gx:Track` written by `write_stream()`.
 * `summarise_stream()` gains `sinuosity_local`, the mean ratio between path length and chord over windows of `window` metres (new arguments `window` and `closed_tol`).
 * `summarise_stream()`: `sinuosity` is now `NA` for closed paths (first and last readings closer than `closed_tol`); previously it was `Inf` for exact loops and very large for nearly closed ones.
+* `resample_stream()` keeps the position when the stream has other columns called `x` or `y`; they replaced it.
+* `match_stream()` returns `NA` elevation, slope and vertical speed when the reference has no elevation (it was 0), matches a single reading, and `dims = 3` needs `ele` in the reference.
+* `read_stream()` and `uniform_stream()` apply the time offsets of GPX files and of text (`+02:00`), which were ignored, and a GPX time without zone is UTC, not local. `uniform_stream()` reads factors by their labels.
+* `sanitize_stream()`: a missing time no longer removes positions with the Gaussian kernel, LOESS, the pipeline or `action = "interpolate"`; a time that never increases is ignored with a warning; `"pipeline"` accepts segments shorter than its window; LOESS stops when its span covers fewer than 2 readings, where it displaced them by thousands of kilometres.
+* `detect_stream()` gives the right direction when the stream has missing coordinates.
+* Readings with impossible coordinates no longer change the UTM zone of the stream, and streams that cross the antimeridian are projected in a zone next to it.
+* `write_stream()` leaves out readings without a position, with a warning; in GPX they were read back at latitude or longitude 0.
+* `tobler_speed()` refuses more than one set of parameters, `fractal_stream()` refuses divider sizes that are not positive (0 never ended), and empty streams, missing coordinates and unreadable GPX files give clear errors.
 * `citation("metrictrails")` reports the installed version; it said 0.1.0.
 
 # metrictrails 1.0.0

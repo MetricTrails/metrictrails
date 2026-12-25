@@ -16,10 +16,28 @@ NULL
 # Internal helpers shared by several functions. Kept to the minimum needed:
 # projection to metres and segment handling.
 
+# Readings with a position on the Earth
+valid_position = function(lon, lat) {
+  if (!is.numeric(lon) || !is.numeric(lat)) {
+    stop("'lon' and 'lat' must be numeric; see ?uniform_stream.", call. = FALSE)
+  }
+  is.finite(lon) & is.finite(lat) & abs(lon) <= 180 & abs(lat) <= 90
+}
+
 # EPSG code of the WGS 84 / UTM zone containing the centroid of the stream
 utm_epsg = function(lon, lat) {
-  lon0 = mean(range(lon, na.rm = TRUE))
-  lat0 = mean(range(lat, na.rm = TRUE))
+  ok = valid_position(lon, lat)
+  if (!any(ok)) {
+    stop("The stream has no readings with valid coordinates.", call. = FALSE)
+  }
+  lon = lon[ok]
+  # a stream on both sides of the antimeridian is measured across it
+  if (diff(range(lon)) > 180) {
+    lon = ifelse(lon < 0, lon + 360, lon)
+  }
+  lon0 = mean(range(lon))
+  lat0 = mean(range(lat[ok]))
+  if (lon0 > 180) lon0 = lon0 - 360
   zone = floor((lon0 + 180) / 6) + 1
   zone = min(max(zone, 1), 60)
   if (lat0 < 0) {
@@ -29,10 +47,10 @@ utm_epsg = function(lon, lat) {
 }
 
 # Project lon/lat (degrees) to a metric CRS. Returns a 2-column matrix x, y.
-# Rows with missing coordinates stay NA.
+# Rows with missing or impossible coordinates are NA.
 to_metric = function(lon, lat, epsg) {
   xy = matrix(NA_real_, nrow = length(lon), ncol = 2)
-  ok = !is.na(lon) & !is.na(lat)
+  ok = valid_position(lon, lat)
   if (any(ok)) {
     xy[ok, ] = sf::sf_project(from = "EPSG:4326", to = paste0("EPSG:", epsg),
                               pts = cbind(lon[ok], lat[ok]), keep = TRUE)
@@ -69,6 +87,15 @@ check_columns = function(data, columns, fun) {
   if (length(missing) > 0) {
     stop(fun, "() needs column(s): ", paste(missing, collapse = ", "),
          ". See ?uniform_stream for the naming convention.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# Stop when a path cannot be followed because some positions are missing
+check_positions = function(xy, fun) {
+  if (anyNA(xy)) {
+    stop(fun, "() found ", sum(is.na(xy[, 1])), " readings with missing coordinates; remove them, or use ",
+         "sanitize_stream(method = \"none\").", call. = FALSE)
   }
   invisible(TRUE)
 }

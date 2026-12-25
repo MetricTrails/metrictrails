@@ -145,12 +145,13 @@ resample_stream = function(data, res = "nyquist", q = 0.9,
   if (identical(res, "nyquist")) {
     res = resolution_stream(data, q = q, idle = idle)$res
   }
-  if (!is.numeric(res) || length(res) != 1 || res <= 0) {
+  if (!is.numeric(res) || length(res) != 1 || is.na(res) || res <= 0) {
     stop("'res' must be a positive number or \"nyquist\".", call. = FALSE)
   }
 
   epsg = utm_epsg(data$lon, data$lat)
   xy = to_metric(data$lon, data$lat, epsg)
+  check_positions(xy, "resample_stream")
   seg = segment_id(data)
 
   # columns to carry over
@@ -191,10 +192,9 @@ resample_stream = function(data, res = "nyquist", q = 0.9,
       s_new = s_dense[idx]
     }
 
-    piece = tibble::tibble(
-      x = stats::approx(s_orig, x, xout = s_new, ties = mean)$y,
-      y = stats::approx(s_orig, y, xout = s_new, ties = mean)$y
-    )
+    ll = to_lonlat(stats::approx(s_orig, x, xout = s_new, ties = mean)$y,
+                   stats::approx(s_orig, y, xout = s_new, ties = mean)$y, epsg)
+    piece = tibble::tibble(lon = ll[, "lon"], lat = ll[, "lat"])
     for (col in numeric_cols) {
       v = data[[col]][rows]
       ok = !is.na(v)
@@ -224,8 +224,6 @@ resample_stream = function(data, res = "nyquist", q = 0.9,
     stop("No segment is longer than 'res'.", call. = FALSE)
   }
 
-  ll = to_lonlat(out$x, out$y, epsg)
-  out = tibble::tibble(lon = ll[, "lon"], lat = ll[, "lat"], out[, setdiff(names(out), c("x", "y"))])
   first = intersect(c("lon", "lat", "ele", "timestamp", "time"), names(out))
   out = out[, c(first, setdiff(names(out), first))]
   attr(out, "res") = res

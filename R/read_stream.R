@@ -68,7 +68,9 @@ read_stream = function(file, type = c("auto", "track", "route")) {
 # ---- GPX ---------------------------------------------------------------------
 
 read_gpx = function(file, type) {
-  layers = sf::st_layers(file)
+  layers = tryCatch(sf::st_layers(file), error = function(e) {
+    stop(basename(file), " could not be read as GPX: it is empty, damaged or in another format.", call. = FALSE)
+  })
   n_features = stats::setNames(layers$features, layers$name)
   n_track = if ("track_points" %in% names(n_features)) n_features[["track_points"]] else 0
   n_route = if ("route_points" %in% names(n_features)) n_features[["route_points"]] else 0
@@ -97,6 +99,21 @@ read_gpx = function(file, type) {
     attr(stream$timestamp, "tzone") = "UTC"
   }
 
+  # GDAL drops the time offsets, and takes a time without one as local
+  text = paste(readLines(file, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  tag = if (layer == "track_points") "trkpt" else "rtept"
+  has_extensions = grepl("<extensions>", text, fixed = TRUE)
+  other_times = "timestamp" %in% names(stream) && grepl("<time>[^<]*[^Z<\\s]\\s*</time>", text, perl = TRUE)
+  blocks = character(0)
+  if (has_extensions || other_times) {
+    blocks = regmatches(text, gregexpr(paste0("(?s)<", tag, "[ >].*?(</", tag, ">|/>)"), text, perl = TRUE))[[1]]
+  }
+  if (other_times && length(blocks) == nrow(stream)) {
+    seconds = iso_seconds(xml_value(blocks, "time"))
+    known = !is.na(seconds)
+    stream$timestamp[known] = as.POSIXct(seconds[known], origin = "1970-01-01", tz = "UTC")
+  }
+
   # one segment per track (or route) and track segment
   if (layer == "track_points") {
     seg_key = paste(attrs$track_fid, attrs$track_seg_id)
@@ -108,10 +125,7 @@ read_gpx = function(file, type) {
   # Point extensions (e.g. Garmin TrackPointExtension) are nested XML that the
   # GDAL GPX driver does not expose, so they are parsed from the file text. The
   # point blocks appear in the same order as the features read by sf.
-  text = paste(readLines(file, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-  if (grepl("<extensions>", text, fixed = TRUE)) {
-    tag = if (layer == "track_points") "trkpt" else "rtept"
-    blocks = regmatches(text, gregexpr(paste0("(?s)<", tag, "[ >].*?(</", tag, ">|/>)"), text, perl = TRUE))[[1]]
+  if (has_extensions) {
     if (length(blocks) == nrow(stream)) {
       ext = sub("(?s)^.*?<extensions>(.*)</extensions>.*$", "\\1", blocks, perl = TRUE)
       ext[!grepl("<extensions>", blocks, fixed = TRUE)] = ""

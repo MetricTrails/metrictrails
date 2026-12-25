@@ -49,6 +49,10 @@ compare_stream = function(a, b, threshold = 1, dims = 2) {
   pa = pa[stats::complete.cases(pa), , drop = FALSE]
   pb = pb[stats::complete.cases(pb), , drop = FALSE]
 
+  if (nrow(pa) == 0 || nrow(pb) == 0) {
+    stop("A stream has no readings with valid coordinates", if (dims == 3) " and elevation", ".", call. = FALSE)
+  }
+
   d_ab = nearest_neighbour(pa, pb)$dist
   d_ba = nearest_neighbour(pb, pa)$dist
 
