@@ -128,14 +128,15 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
   spacing = stats::median(diff(rs))
   slopes = seq(-slope_clip, slope_clip, by = 0.01)
   v_top = max(tobler_speed(slopes, params) * tol_factor * sqrt(1 + slopes^2))
-  coarse = FALSE
+  limit = Inf # finest spacing that any of the rounds needs
 
   for (g in unique(group)) {
     rows = which(group == g)
     oxy = to_metric(data$lon[rows], data$lat[rows], epsg)
     t = data$time[rows]
     n = length(rows)
-    if (n > 1) coarse = coarse || isTRUE(spacing > 0.5 * v_top * stats::median(diff(t), na.rm = TRUE))
+    interval = diff(t)
+    limit = min(limit, 0.5 * v_top * stats::median(interval[which(interval > 0)]), na.rm = TRUE)
     if (n * m > max_cells) {
       stop("Round with ", n, " readings and a reference of ", m, " vertices exceeds 'max_cells'; ",
            "split the stream into rounds or use a coarser reference.", call. = FALSE)
@@ -212,9 +213,9 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
     ))
   }
 
-  if (coarse) {
+  if (spacing > limit) {
     warning("The reference is coarse for this stream (median spacing ", round(spacing, 1), " m): the match advances by ",
-            "whole vertices and can fall behind. Resample the reference, for example at 1 m.", call. = FALSE)
+            "whole vertices and can fall behind. Resample the reference to ", signif(limit, 2), " m or finer.", call. = FALSE)
   }
   if (!has_ele) {
     out$ele = out$speed_v = out$slope_ref = NA_real_ # the reference has none

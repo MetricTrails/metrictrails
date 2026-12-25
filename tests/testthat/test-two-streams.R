@@ -47,7 +47,7 @@ test_that("match_stream aligns a stream monotonically along the reference", {
 
   # a stream travelled backwards is matched in reverse
   back = obs[nrow(obs):1, ]
-  back$time = rev(max(back$time) - back$time)
+  back$time = max(back$time) - back$time
   mb = match_stream(back, ref, params)
   expect_equal(attr(mb, "match_report")$direction, "reverse")
   expect_true(all(diff(mb$ref_index) <= 0))
