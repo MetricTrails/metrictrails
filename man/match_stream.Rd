@@ -91,13 +91,16 @@ programming (Viterbi algorithm).
 
 The reference should come out of the full pipeline (sanitized, resampled at
 a fine resolution, with DEM elevation), because the matched stream takes its
-coordinates and elevation from it.
+coordinates and elevation from it. The match advances by whole vertices, so
+with a coarse reference it falls behind the readings. The function warns when
+the spacing of the reference is more than half the distance that the speed
+ceiling allows between two readings; 1 m suits a stream recorded every second.
 }
 \examples{
 act = read_stream(system.file("extdata", "gpx_activity.gpx", package = "metrictrails"))
 route = read_stream(system.file("extdata", "gpx_route.gpx", package = "metrictrails"))
 dem = system.file("extdata", "test_dem.tif", package = "metrictrails")
-ref = route \%>\% resample_stream(res = 5) \%>\% ele_correction(dem = dem)
+ref = route \%>\% resample_stream(res = 1) \%>\% ele_correction(dem = dem)
 act = act[1:300, ] \%>\% uniform_stream() \%>\% sanitize_stream() \%>\%
   ele_correction(dem = dem)
 params = c(v1 = 3.5, m1 = 0.1, c_plus = 3.2, c_minus = -0.5)

@@ -13,7 +13,9 @@
 * `match_stream()` returns `NA` elevation, slope and vertical speed when the reference has no elevation (it was 0), matches a single reading, and `dims = 3` needs `ele` in the reference.
 * `read_stream()` and `uniform_stream()` apply the time offsets of GPX files and of text (`+02:00`), which were ignored, and a GPX time without zone is UTC, not local. `uniform_stream()` reads factors by their labels.
 * `sanitize_stream()`: a missing time no longer removes positions with the Gaussian kernel, LOESS, the pipeline or `action = "interpolate"`; a time that never increases is ignored with a warning; `"pipeline"` accepts segments shorter than its window; LOESS stops when its span covers fewer than 2 readings, where it displaced them by thousands of kilometres.
+* `detect_stream()` finds every lap of a repeated loop. It skipped laps, because a lap ends on the reading where the next one starts and that was taken as an overlap.
 * `detect_stream()` gives the right direction when the stream has missing coordinates.
+* `match_stream()` warns when the reference is too coarse for the stream; the match then falls behind the readings.
 * Readings with impossible coordinates no longer change the UTM zone of the stream, and streams that cross the antimeridian are projected in a zone next to it.
 * `write_stream()` leaves out readings without a position, with a warning; in GPX they were read back at latitude or longitude 0.
 * `tobler_speed()` refuses more than one set of parameters, `fractal_stream()` refuses divider sizes that are not positive (0 never ended), and empty streams, missing coordinates and unreadable GPX files give clear errors.

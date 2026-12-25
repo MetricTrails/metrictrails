@@ -30,7 +30,7 @@ test_that("detect_stream finds forward, reverse and absent passes", {
 })
 
 test_that("match_stream aligns a stream monotonically along the reference", {
-  ref = route %>% resample_stream(res = 2) %>% ele_correction(dem = dem_file)
+  ref = route %>% resample_stream(res = 1) %>% ele_correction(dem = dem_file)
   obs = act[1:600, ] %>% sanitize_stream() %>% ele_correction(dem = dem_file)
   params = act %>% sanitize_stream() %>% resample_stream(res = 2) %>%
     ele_correction(dem = dem_file) %>% tobler_stream()
@@ -109,4 +109,25 @@ test_that("match_stream does not invent an elevation, and explains what it canno
   expect_error(match_stream(obs, ref[1, ], flat), "2 readings")
   obs$lon[5] = NA
   expect_error(match_stream(obs, ref, flat), "missing coordinates")
+})
+
+test_that("detect_stream finds every lap of a repeated loop", {
+  loop = function(laps, step) {
+    a = seq(0, laps * 2 * pi, by = step / 300)
+    tibble::tibble(lon = -70.6 + 300 * cos(a) / 93000, lat = -33.4 + 300 * sin(a) / 110900)
+  }
+  for (laps in 1:5) {
+    found = detect_stream(loop(laps, 3), loop(1, 3))
+    expect_equal(sum(found$status == "match"), laps)
+  }
+})
+
+test_that("match_stream warns when the reference is too coarse", {
+  obs = tibble::tibble(lon = -70.6 + (0:299) * 3 / 93000, lat = -33.4, time = 0:299)
+  line = function(step) tibble::tibble(lon = -70.6 + seq(0, 1200, by = step) / 93000, lat = -33.4)
+  flat = c(3.5, 0, 3, -3)
+  expect_warning(m5 <- match_stream(obs, line(5), flat), "coarse")
+  expect_gt(median(m5$offset_d), 100)
+  expect_no_warning(m1 <- match_stream(obs, line(1), flat))
+  expect_lt(median(m1$offset_d), 1)
 })

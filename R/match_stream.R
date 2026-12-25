@@ -24,7 +24,10 @@
 #'
 #' The reference should come out of the full pipeline (sanitized, resampled at
 #' a fine resolution, with DEM elevation), because the matched stream takes its
-#' coordinates and elevation from it.
+#' coordinates and elevation from it. The match advances by whole vertices, so
+#' with a coarse reference it falls behind the readings. The function warns when
+#' the spacing of the reference is more than half the distance that the speed
+#' ceiling allows between two readings; 1 m suits a stream recorded every second.
 #'
 #' @param data A stream with `lon`, `lat` and `time` (and `ele` when
 #'   `dims = 3`).
@@ -78,7 +81,7 @@
 #' act = read_stream(system.file("extdata", "gpx_activity.gpx", package = "metrictrails"))
 #' route = read_stream(system.file("extdata", "gpx_route.gpx", package = "metrictrails"))
 #' dem = system.file("extdata", "test_dem.tif", package = "metrictrails")
-#' ref = route %>% resample_stream(res = 5) %>% ele_correction(dem = dem)
+#' ref = route %>% resample_stream(res = 1) %>% ele_correction(dem = dem)
 #' act = act[1:300, ] %>% uniform_stream() %>% sanitize_stream() %>%
 #'   ele_correction(dem = dem)
 #' params = c(v1 = 3.5, m1 = 0.1, c_plus = 3.2, c_minus = -0.5)
@@ -122,12 +125,17 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
   for (col in new_cols) out[[col]] = NA_real_
   out$ele = NA_real_
   report = NULL
+  spacing = stats::median(diff(rs))
+  slopes = seq(-slope_clip, slope_clip, by = 0.01)
+  v_top = max(tobler_speed(slopes, params) * tol_factor * sqrt(1 + slopes^2))
+  coarse = FALSE
 
   for (g in unique(group)) {
     rows = which(group == g)
     oxy = to_metric(data$lon[rows], data$lat[rows], epsg)
     t = data$time[rows]
     n = length(rows)
+    if (n > 1) coarse = coarse || isTRUE(spacing > 0.5 * v_top * stats::median(diff(t), na.rm = TRUE))
     if (n * m > max_cells) {
       stop("Round with ", n, " readings and a reference of ", m, " vertices exceeds 'max_cells'; ",
            "split the stream into rounds or use a coarser reference.", call. = FALSE)
@@ -204,6 +212,10 @@ match_stream = function(data, reference, params, direction = c("auto", "forward"
     ))
   }
 
+  if (coarse) {
+    warning("The reference is coarse for this stream (median spacing ", round(spacing, 1), " m): the match advances by ",
+            "whole vertices and can fall behind. Resample the reference, for example at 1 m.", call. = FALSE)
+  }
   if (!has_ele) {
     out$ele = out$speed_v = out$slope_ref = NA_real_ # the reference has none
   }

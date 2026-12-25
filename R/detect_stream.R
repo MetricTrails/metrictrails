@@ -122,7 +122,8 @@ detect_stream = function(data, route, tolerance = 50, min_completion = 1, min_co
     keep = rep(TRUE, nrow(passes))
     for (i in seq_len(nrow(passes))) {
       if (!keep[i]) next
-      overlap = passes$start_row <= passes$end_row[i] & passes$end_row >= passes$start_row[i]
+      # a lap ends on the reading where the next one starts: sharing it is not an overlap
+      overlap = passes$start_row < passes$end_row[i] & passes$end_row > passes$start_row[i]
       overlap[i] = FALSE
       keep[overlap & seq_len(nrow(passes)) > i] = FALSE
     }

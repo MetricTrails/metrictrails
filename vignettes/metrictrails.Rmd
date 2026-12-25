@@ -235,7 +235,7 @@ reference, and reports the offset of every reading along and across the
 trail.
 
 ```{r}
-reference = route %>% resample_stream(res = 2) %>% ele_correction(dem = dem_file)
+reference = route %>% resample_stream(res = 1) %>% ele_correction(dem = dem_file)
 matched = match_stream(clean[1:800, ], reference, params = params)
 attr(matched, "match_report")
 summary(matched[, c("offset_d", "offset_along", "offset_cross")])
