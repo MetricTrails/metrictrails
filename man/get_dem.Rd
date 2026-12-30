@@ -59,7 +59,8 @@ cells of 1 m; \code{\link[=ele_correction]{ele_correction()}} computes only thos
 \examples{
 \donttest{
 f = system.file("extdata", "gpx_route.gpx", package = "metrictrails")
-dem = get_dem(read_stream(f))
+# needs internet: without it, only the message is shown
+dem = try(get_dem(read_stream(f)))
 dem
 }
 }
